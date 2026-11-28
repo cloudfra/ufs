@@ -205,6 +205,36 @@ func (f *File) writeAtLocked(w io.Writer, p []byte, off int64) (int, error) {
 	return n, err
 }
 
+// Truncate changes the size of the file to size without moving the shared
+// cursor, as [os.File.Truncate] does. It runs alone, because a transfer that
+// overlaps it could land on either side of the new end. A handle that cannot
+// be truncated reports an error matching [errors.ErrUnsupported].
+func (f *File) Truncate(size int64) error {
+	t, ok := f.f.(interface{ Truncate(size int64) error })
+	if !ok {
+		return ufserrors.NewPathError("truncate", f.name(), errors.ErrUnsupported)
+	}
+	f.mu.Lock()
+	err := t.Truncate(size)
+	f.mu.Unlock()
+	return err
+}
+
+// Sync commits what was written through the handle to stable storage, as
+// [os.File.Sync] does. It runs alone, so that a write still in progress is
+// either in the commit or after it. A handle that has nothing to commit it
+// with reports an error matching [errors.ErrUnsupported].
+func (f *File) Sync() error {
+	s, ok := f.f.(interface{ Sync() error })
+	if !ok {
+		return ufserrors.NewPathError("sync", f.name(), errors.ErrUnsupported)
+	}
+	f.mu.Lock()
+	err := s.Sync()
+	f.mu.Unlock()
+	return err
+}
+
 // ReadDir reads the next n entries of a directory from the shared cursor. A
 // handle that is not a directory reports an error matching [fs.ErrInvalid].
 func (f *File) ReadDir(n int) ([]fs.DirEntry, error) {

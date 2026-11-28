@@ -162,10 +162,17 @@ Writes are enabled when the mounted FS is a `types.WriteFS` (not `ufs.FS`, so
 drivers without a native Rename stay writable). Renames go through
 `ops.Rename`: FUSE replaces an existing destination as rename(2) does (moving
 it aside first, not atomic) unless RENAME_NOREPLACE is set, and FUSE nodes take
-their path from the inode tree so they follow renames. ProjFS forwards
-PRE_RENAME within the root to the backing FS and still denies deletes.
-ProjFS sends no notifications for the provider process's own I/O, so tests
-delete and rename through a mount with `hostRemove`/`hostRename`, which run
+their path from the inode tree so they follow renames. A writable ProjFS
+mount applies PRE_RENAME and PRE_DELETE to the backing FS first (its error
+denies the host operation), creates files and directories on
+NEW_FILE_CREATED / FILE_OVERWRITTEN and copies a file's host content back on
+FILE_HANDLE_CLOSED_FILE_MODIFIED; a read-only one denies deletes, renames
+and FILE_PRE_CONVERT_TO_FULL (writes to projected files), but cannot stop a
+new file or directory from being created on the host alone. Hard links are
+refused, and symlinks are projected as their targets. ProjFS sends no
+notifications for the provider process's own I/O, so tests delete, rename,
+write and mkdir through a mount with `hostRemove`/`hostRename`/
+`hostWriteFile`/`hostMkdir`, which run
 the operation in a child process on Windows (in-process elsewhere: a fork on
 Linux briefly holds the parent's open files and makes FUSE unmounts EBUSY). ProjFS asks for file data by the name a
 placeholder had when created, so file placeholders carry an ID (ContentID)
@@ -180,6 +187,7 @@ elsewhere they skip.
 | host_other.go            | Stub returning "not implemented" on non-Linux/Windows platforms           |
 | fuse_linux.go            | FUSE adapter — bridges types.ReadFS / ufs.FS to go-fuse InodeEmbedder     |
 | mount_windows.go         | ProjFS mount server                                                       |
+| projfs.go                | Portable ProjFS logic: placeholder IDs, write-back; tested on every OS    |
 | projfs_windows.go        | ProjFS syscall bindings                                                   |
 | projfs_errors_windows.go | projfsError: ProjFS HRESULTs as errors with a likely cause and resolution |
 | math.go                  | Integer clamping helpers for FUSE/ProjFS conversions                      |

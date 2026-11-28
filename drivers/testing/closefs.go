@@ -35,7 +35,8 @@ import (
 // [fs.ErrClosed]. So an operation overlapping Close may fail however the
 // backend fails a request cut off under it, but must not panic, and the race
 // detector checks that Close writes nothing it reads; every operation that
-// starts once Close has returned must report fs.ErrClosed. That last part is
+// starts once Close has returned must report fs.ErrClosed. Close itself may
+// report that it could not release something still in use. That last part is
 // not asked of a read-only fixture ([Args.ReadOnly]), as the Close suite does
 // not ask it either: a file system with nothing to release, such as null://,
 // may keep answering.
@@ -115,8 +116,14 @@ func closeDuringOperations(t *testing.T, args Args, createFSFunc func(t *testing
 		}
 		running.Go(func() {
 			started.Wait()
+			// Close may report an error here: it overlaps operations, which is
+			// the caller's to avoid, and a driver releasing something still in
+			// use can fail to (tempMountFS cannot delete its directory on
+			// Windows while another goroutine has a file in it open). What it
+			// must not do is crash or race, and every operation after it must
+			// be refused, which the rounds after Close check.
 			if err := fsys.Close(); err != nil {
-				fail("Close() = %v, want nil", err)
+				t.Logf("Close() while operations were in progress = %v", err)
 			}
 			closed.Store(true)
 		})

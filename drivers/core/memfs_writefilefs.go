@@ -35,10 +35,16 @@ var _ types.WriteFileFS = (*memFS)(nil)
 // readers, and why memFS has a whole-file write of its own rather than leaving
 // it to the polyfill.
 //
-// Otherwise it is OpenFile with os.O_WRONLY|os.O_CREATE|os.O_TRUNC followed by
-// one write: a missing name is created with perm and its parent directories,
-// an existing file keeps its mode, a directory is refused, and data is copied,
-// so the caller may reuse it.
+// As [types.WriteFileFS] asks, a missing name is created with perm and an
+// existing file keeps its mode, and the parents are not created: a missing
+// parent is reported wrapping [fs.ErrNotExist] and a parent that is a file
+// wrapping [fs.ErrExist], the answers Create gives under a file. A directory
+// is refused. data is copied, so the caller may reuse it.
+//
+// fsys.mu is the lock on the node map that every operation of the file system
+// shares, not a per-handle guard of the kind syncfs now stands in for: memFS
+// is safe for concurrent operations, so the map needs it either way, and
+// holding it across the lookup and the swap is what makes the write one step.
 func (fsys *memFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
 	const op = "writefile"
 	if fsys.isClosed() {
@@ -51,26 +57,32 @@ func (fsys *memFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
 	now := time.Now()
 
 	fsys.mu.Lock()
+	defer fsys.mu.Unlock()
 	node, existed := fsys.nodes[name]
 	switch {
 	case existed && node.isDir:
-		fsys.mu.Unlock()
 		return ufserrors.NewPathError(op, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
-	case !existed:
+	case existed:
+		node.content = content
+		node.modTime = now
+	default:
 		if dir := path.Dir(name); dir != pathutil.CwdPath {
-			if err := fsys.checkDirsLocked(dir); err != nil {
-				fsys.mu.Unlock()
-				return ufserrors.NewPathError(op, name, err)
+			parent, ok := fsys.nodes[dir]
+			switch {
+			case !ok:
+				// A level above dir may be a file rather than missing, which
+				// is the more useful answer when it is.
+				if err := fsys.checkDirsLocked(dir); err != nil {
+					return ufserrors.NewPathError(op, name, err)
+				}
+				return ufserrors.NewPathError(op, name, fmt.Errorf("parent %q: %w", dir, fs.ErrNotExist))
+			case !parent.isDir:
+				return ufserrors.NewPathError(op, name, fmt.Errorf("%q is not a directory: %w", dir, fs.ErrExist))
 			}
 		}
 		fsys.nodes[name] = &memNode{name: path.Base(name), content: content, mode: perm, modTime: now}
-		fsys.ensureParentsLocked(name, now)
 		fsys.notify(types.NotifyCreate, name)
-	default:
-		node.content = content
-		node.modTime = now
 	}
 	fsys.notify(types.NotifyWrite, name)
-	fsys.mu.Unlock()
 	return nil
 }

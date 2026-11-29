@@ -369,6 +369,82 @@ func TestWriteToReadOnlyHandle(t *testing.T) {
 	}
 }
 
+// truncSyncFile adds Truncate and Sync to memFile, so the wrapper has them to
+// forward. Both touch the unguarded fields, so the race detector reports a
+// Truncate or Sync the wrapper lets overlap another call.
+type truncSyncFile struct {
+	*memFile
+	syncs int
+}
+
+func (f *truncSyncFile) Truncate(size int64) error {
+	if size < 0 {
+		return fs.ErrInvalid
+	}
+	if size > int64(len(f.data)) {
+		f.data = append(f.data, make([]byte, size-int64(len(f.data)))...)
+	}
+	f.data = f.data[:size]
+	return nil
+}
+
+func (f *truncSyncFile) Sync() error {
+	f.syncs++
+	return nil
+}
+
+// TestTruncateAndSync checks that Truncate and Sync reach a handle that has
+// them while writes run alongside, and that the cursor is left where it was.
+func TestTruncateAndSync(t *testing.T) {
+	t.Parallel()
+	inner := &truncSyncFile{memFile: &memFile{data: []byte(content)}}
+	f := NewFile(inner)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := f.Write([]byte("x")); err != nil {
+				t.Errorf("Write() = %v, want nil", err)
+			}
+		})
+		wg.Go(func() {
+			if err := f.Sync(); err != nil {
+				t.Errorf("Sync() = %v, want nil", err)
+			}
+		})
+	}
+	wg.Wait()
+	if inner.syncs != 8 {
+		t.Errorf("Sync reached the handle %d times, want 8", inner.syncs)
+	}
+
+	if err := f.Truncate(4); err != nil {
+		t.Fatalf("Truncate(4) = %v, want nil", err)
+	}
+	if got, want := string(inner.data), "xxxx"; got != want {
+		t.Errorf("content after Truncate(4) = %q, want %q", got, want)
+	}
+	if inner.pos != 8 {
+		t.Errorf("cursor after Truncate(4) = %d, want 8", inner.pos)
+	}
+}
+
+// TestTruncateAndSyncUnsupported checks a handle without Truncate or Sync:
+// both report an error matching errors.ErrUnsupported and change nothing.
+func TestTruncateAndSyncUnsupported(t *testing.T) {
+	t.Parallel()
+	f := newSeqFile()
+	if err := f.Truncate(0); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Truncate(0) = %v, want an error matching errors.ErrUnsupported", err)
+	}
+	if err := f.Sync(); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Sync() = %v, want an error matching errors.ErrUnsupported", err)
+	}
+	if info, err := f.Stat(); err != nil || info.Size() != int64(len(content)) {
+		t.Errorf("Stat() after refused Truncate = %v, %v, want size %d", info, err, len(content))
+	}
+}
+
 // TestCloseExcludesCalls closes the handle while other goroutines use it. The
 // inner handle's closed flag is unguarded, so the race detector reports any
 // call the wrapper lets overlap Close.

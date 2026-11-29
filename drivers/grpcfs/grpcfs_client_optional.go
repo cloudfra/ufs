@@ -119,7 +119,7 @@ func (fsys *grpcFS) Symlink(oldname, newname string) error {
 
 // Link creates newname as a hard link to oldname.
 func (fsys *grpcFS) Link(oldname, newname string) error {
-	if err := pathutil.ValidateRename(oldname, newname); err != nil {
+	if err := pathutil.ValidateNamePair("link", oldname, newname); err != nil {
 		return err
 	}
 	if fsys.closed.Load() {

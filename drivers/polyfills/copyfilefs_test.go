@@ -279,18 +279,18 @@ func TestCopyFile(t *testing.T) {
 			seed:      seedAlpha,
 			srcPath:   "a.txt",
 			dstPath:   "b.txt",
-			wantErr:   `does not support "copyfile"`,
+			wantErr:   `does not support "copy"`,
 			wantFiles: map[string]string{"a.txt": "alpha"},
 		},
 		{
-			name: "the root is refused",
+			name: "the root is refused with fs.ErrPermission, as the interface asks",
 			wrap: func(s *store) fs.FS {
 				return createFS{s}
 			},
 			seed:      seedAlpha,
 			srcPath:   ".",
 			dstPath:   "b.txt",
-			wantErr:   "the root is a directory",
+			wantErr:   "permission denied",
 			wantFiles: map[string]string{"a.txt": "alpha"},
 		},
 		{

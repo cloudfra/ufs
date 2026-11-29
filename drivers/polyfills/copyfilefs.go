@@ -26,7 +26,9 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const copyFileOp = "copyfile"
+// copyFileOp is the op a copy's path errors carry, the one every native
+// [types.CopyFileFS] and the shared conformance suite use.
+const copyFileOp = "copy"
 
 // CopyFile copies the file at srcPath to dstPath within one file system,
 // keeping the contract of [types.CopyFileFS].
@@ -43,8 +45,8 @@ const copyFileOp = "copyfile"
 // is taken already reports an error wrapping [fs.ErrExist]. It is not atomic, so
 // a failure partway through can leave a partial file at dstPath. Only the
 // [types.OpenFileFS] path carries the source's permission bits, since Create
-// takes none, and the emulation refuses a root path with [fs.ErrInvalid] where a
-// native method would report [fs.ErrPermission].
+// takes none. Either end being the root is refused with [fs.ErrPermission], as
+// the interface asks.
 func CopyFile(fsys fs.FS, srcPath, dstPath string) error {
 	_, err := copyFile(fsys, srcPath, dstPath)
 	return err
@@ -67,8 +69,12 @@ func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
 		return true, nil
 	}
 	for _, name := range [2]string{srcPath, dstPath} {
-		if err := pathutil.ValidateFileName(copyFileOp, name); err != nil {
+		if err := pathutil.Validate(copyFileOp, name); err != nil {
 			return false, err
+		}
+		if pathutil.IsCwd(name) {
+			// The root, as [types.CopyFileFS] asks.
+			return false, ufserrors.NewPathError(copyFileOp, name, fs.ErrPermission)
 		}
 	}
 	// The write capability is probed before anything is read, so a file system

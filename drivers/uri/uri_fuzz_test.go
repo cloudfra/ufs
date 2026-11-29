@@ -29,7 +29,7 @@ func FuzzParameterRoundTrip(f *testing.F) {
 	f.Add("file:///tmp/a?x=1&y=%20#frag", "ufs.checksum", "sha256:abc")
 	f.Add("gs://bucket/p?sig=a%2Bb&z", "ufs.k", "a b&c=d")
 	f.Add("http://h/p?a=1&a=2", "a", "3")
-	f.Fuzz(func(t *testing.T, raw, param, value string) {
+	f.Fuzz(func(t *testing.T, raw string, param string, value string) {
 		u, err := url.Parse(raw)
 		if err != nil || param == "" || strings.ContainsAny(param, "=&") {
 			return
@@ -64,7 +64,7 @@ func FuzzOptionsRoundTrip(f *testing.F) {
 	f.Add("memory://", "readOnly", "true")
 	f.Add("file:///x?y=1", "fault", "{errorRate: 0.25}")
 	f.Add("memory://", "telemetry", "a: [b, {c: d}]")
-	f.Fuzz(func(t *testing.T, raw, name, config string) {
+	f.Fuzz(func(t *testing.T, raw string, name string, config string) {
 		u, err := url.Parse(raw)
 		if err != nil || !isDecoratorName(name) {
 			return
@@ -95,7 +95,7 @@ func FuzzOptionsRoundTrip(f *testing.F) {
 // sameURI compares two URI strings, counting an empty query ("x?" and "x") as
 // no query: removing the only parameter of a URI that had none before may drop
 // the "?" it was added after, which loses nothing.
-func sameURI(a, b string) bool {
+func sameURI(a string, b string) bool {
 	trim := func(s string) string {
 		head, frag, hasFrag := strings.Cut(s, "#")
 		head = strings.TrimSuffix(head, "?")

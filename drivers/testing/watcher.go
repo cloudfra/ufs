@@ -149,6 +149,12 @@ func watcher(t *testing.T, args Args, createFSFunc func(t *testing.T) types.Simp
 		requireType[types.Watcher](t, args)
 		t.Parallel()
 		watcherInvalidPaths(t, requireFSTypeFunc[watcherRefusalFS](t, createFSFunc))
+		if args.ReadOnly {
+			// Every other case makes the changes it watches for, which a
+			// read-only fixture refuses; a read-only view that watches is
+			// checked by its own tests against changes made underneath it.
+			return
+		}
 		watcherBadTargets(t, requireFSTypeFunc[watcherTargetFS](t, createFSFunc))
 		watcherCreateRemove(t, requireFSTypeFunc[watcherMutateFS](t, createFSFunc))
 		watcherRootDir(t, requireFSTypeFunc[watcherMutateFS](t, createFSFunc))

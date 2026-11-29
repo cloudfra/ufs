@@ -272,10 +272,10 @@ func TestFaultInjectorAlwaysErrors(t *testing.T) {
 	}
 }
 
-// TestFaultFSOptionalPassThrough checks, with no faults configured, that the
+// TestFaultFSPassThrough checks, with no faults configured, that the
 // optional methods reach the wrapped file system, and that the decorator
 // watches only when that file system does.
-func TestFaultFSOptionalPassThrough(t *testing.T) {
+func TestFaultFSPassThrough(t *testing.T) {
 	t.Parallel()
 	inner := ufsdecoratorsTesting.InnerFS(t)
 	fsys, err := newFaultFS(inner, Options{})

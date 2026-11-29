@@ -718,6 +718,29 @@ func isArchiveMountPath(mountPath string) bool {
 	return ok && archive.IsMountablePath(archiveName)
 }
 
+// onLeaf runs call on the file system that holds name, with name as that file
+// system sees it, inside the read section that keeps the call apart from that
+// nest's Close, and puts the nest's path back into a *fs.PathError it returns.
+// It is the shape of every pass-through of an optional interface that acts on
+// one name.
+func (fsys *nestFS) onLeaf(op, name string, call func(leaf types.WriteFS, subName string) error) error {
+	if err := fsys.validPath(op, name); err != nil {
+		return err
+	}
+	mountFS, subName, err := fsys.getFSAndSubpath(name)
+	if err != nil {
+		return err
+	}
+	mountFS.mu.RLock()
+	if mountFS.closed.Load() {
+		mountFS.mu.RUnlock()
+		return ufserrors.NewPathError(op, name, fs.ErrClosed)
+	}
+	err = call(mountFS.fsys, subName)
+	mountFS.mu.RUnlock()
+	return rewritePathError(err, name, subName)
+}
+
 func (fsys *nestFS) validPath(op string, name string) error {
 	if err := pathutil.Validate(op, name); err != nil {
 		return err

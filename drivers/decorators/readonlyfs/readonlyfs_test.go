@@ -1274,3 +1274,19 @@ func (f *fakeTypedDirFile) ReadDir(_ int) ([]fs.DirEntry, error) {
 		&fakeDirEntry{name: "subdir", mode: fs.ModeDir | 0o775},
 	}, nil
 }
+
+// wantRefused checks that err refuses a write the way the view refuses every
+// write: fs.ErrPermission, in a *fs.PathError, or in an *os.LinkError for an
+// operation on two names when asLink is set.
+func wantRefused(t *testing.T, op string, err error, asLink bool) {
+	t.Helper()
+	var pathErr *fs.PathError
+	var linkErr *os.LinkError
+	shaped := errors.As(err, &pathErr)
+	if asLink {
+		shaped = errors.As(err, &linkErr)
+	}
+	if !errors.Is(err, fs.ErrPermission) || !shaped {
+		t.Errorf("%s through the read-only view = %v, want fs.ErrPermission in the error shape its interface asks for", op, err)
+	}
+}

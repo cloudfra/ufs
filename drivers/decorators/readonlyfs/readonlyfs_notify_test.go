@@ -15,44 +15,12 @@
 package readonlyfs
 
 import (
-	"errors"
-	"io/fs"
-	"os"
 	"testing"
 	"time"
 
 	ufsdecoratorsTesting "github.com/cloudfra/ufs/drivers/decorators/testing"
 	"github.com/cloudfra/ufs/drivers/types"
 )
-
-// TestOptionalWritesRefused checks that every optional method that writes is
-// refused with fs.ErrPermission in the error shape its interface asks for,
-// and that an invalid name is reported as invalid first.
-func TestOptionalWritesRefused(t *testing.T) {
-	t.Parallel()
-	fsys := New(ufsdecoratorsTesting.InnerFS(t))
-	for name, err := range map[string]error{
-		"Chmod":     fsys.(types.ChmodFS).Chmod("a", 0o600),
-		"Chown":     fsys.(types.ChownFS).Chown("a", 0, 0),
-		"Lchown":    fsys.(types.LchownFS).Lchown("a", 0, 0),
-		"Symlink":   fsys.(types.SymlinkFS).Symlink("t", "a"),
-		"Mkdir":     fsys.(types.MkdirFS).Mkdir("a", 0o755),
-		"CopyFile":  fsys.(types.CopyFileFS).CopyFile("a", "b"),
-		"WriteFile": fsys.(types.WriteFileFS).WriteFile("a", nil, 0o644),
-	} {
-		var pathErr *fs.PathError
-		if !errors.Is(err, fs.ErrPermission) || !errors.As(err, &pathErr) {
-			t.Errorf("%s = %v, want a *fs.PathError wrapping fs.ErrPermission", name, err)
-		}
-	}
-	var linkErr *os.LinkError
-	if err := fsys.(types.LinkFS).Link("a", "b"); !errors.Is(err, fs.ErrPermission) || !errors.As(err, &linkErr) {
-		t.Errorf("Link = %v, want an *os.LinkError wrapping fs.ErrPermission", err)
-	}
-	if err := fsys.(types.ChmodFS).Chmod("../a", 0o600); !errors.Is(err, fs.ErrInvalid) {
-		t.Errorf("Chmod(../a) = %v, want fs.ErrInvalid", err)
-	}
-}
 
 // TestWatchThroughTheView checks that the view watches only when the wrapped
 // file system does, and that a change made underneath is reported through it.

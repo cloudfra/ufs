@@ -232,7 +232,7 @@ for `NewWithClient`.
 | ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename |
 | internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                        |
 | internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                        |
-| internal/httputil/    | SSRF-hardened file download used by remote archives                                      |
+| internal/httputil/    | SSRF-hardened fetching: remote archive downloads and gitfs clones (RestrictedDialer)     |
 | internal/hashutil/    | New creates a hash by algorithm name; Checksum verifies digests                          |
 | internal/pathutil/    | Path helpers: Validate, RemovePrefix, Split, IsCwd, etc.                                 |
 | internal/ufserrors/   | Error helpers: Join, NewPathError, ErrDirNotEmpty                                        |

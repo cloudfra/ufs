@@ -20,9 +20,12 @@ package grpcfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
+
+var _ types.WriteFileFS = (*grpcFS)(nil)
 
 // WriteFile writes content to name whole, as the WriteFile rpc does: the file is
 // created if it does not exist and truncated first, and the parents are not

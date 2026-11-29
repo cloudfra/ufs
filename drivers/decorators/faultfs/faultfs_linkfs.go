@@ -27,7 +27,7 @@ var _ types.LinkFS = (*faultFS)(nil)
 
 // Link is [types.LinkFS]. An injected fault is reported as the *os.LinkError
 // the interface asks for.
-func (fsys *faultFS) Link(oldname, newname string) error {
+func (fsys *faultFS) Link(oldname string, newname string) error {
 	if err := fsys.maybeInjectFault("link", newname); err != nil {
 		return ufserrors.NewLinkError("link", oldname, newname, err)
 	}

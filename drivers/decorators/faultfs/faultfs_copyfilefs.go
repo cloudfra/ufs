@@ -25,7 +25,7 @@ import (
 var _ types.CopyFileFS = (*faultFS)(nil)
 
 // CopyFile is [types.CopyFileFS].
-func (fsys *faultFS) CopyFile(srcPath, dstPath string) error {
+func (fsys *faultFS) CopyFile(srcPath string, dstPath string) error {
 	if err := fsys.maybeInjectFault("copy", dstPath); err != nil {
 		return err
 	}

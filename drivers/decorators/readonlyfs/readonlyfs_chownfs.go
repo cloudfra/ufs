@@ -24,4 +24,4 @@ import (
 var _ types.ChownFS = (*readOnlyFS)(nil)
 
 // Chown is refused.
-func (fsys *readOnlyFS) Chown(name string, _, _ int) error { return refuse("chown", name) }
+func (fsys *readOnlyFS) Chown(name string, _ int, _ int) error { return refuse("chown", name) }

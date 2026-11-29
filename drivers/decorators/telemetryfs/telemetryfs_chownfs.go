@@ -26,7 +26,7 @@ import (
 var _ types.ChownFS = (*telemetryFS)(nil)
 
 // Chown is [types.ChownFS].
-func (fsys *telemetryFS) Chown(name string, uid, gid int) error {
+func (fsys *telemetryFS) Chown(name string, uid int, gid int) error {
 	span, start := fsys.begin(opChown)
 	err := polyfills.Chown(fsys.inner, name, uid, gid)
 	fsys.end(opChown, name, span, start, err)

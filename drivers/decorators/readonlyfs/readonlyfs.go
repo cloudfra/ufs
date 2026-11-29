@@ -204,7 +204,7 @@ func (f *readOnlyReadDirFile) ReadDir(count int) ([]fs.DirEntry, error) {
 }
 
 // refuse validates name as op does and refuses the operation.
-func refuse(op, name string) error {
+func refuse(op string, name string) error {
 	if err := pathutil.Validate(op, name); err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func refuse(op, name string) error {
 
 // refuseLink is refuse for an operation on two names, which reports an
 // *os.LinkError.
-func refuseLink(op, oldname, newname string) error {
+func refuseLink(op string, oldname string, newname string) error {
 	if err := pathutil.ValidateNamePair(op, oldname, newname); err != nil {
 		return err
 	}

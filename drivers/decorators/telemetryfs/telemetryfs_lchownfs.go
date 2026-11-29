@@ -26,7 +26,7 @@ import (
 var _ types.LchownFS = (*telemetryFS)(nil)
 
 // Lchown is [types.LchownFS].
-func (fsys *telemetryFS) Lchown(name string, uid, gid int) error {
+func (fsys *telemetryFS) Lchown(name string, uid int, gid int) error {
 	span, start := fsys.begin(opLchown)
 	err := polyfills.Lchown(fsys.inner, name, uid, gid)
 	fsys.end(opLchown, name, span, start, err)

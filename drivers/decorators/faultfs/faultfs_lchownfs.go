@@ -25,7 +25,7 @@ import (
 var _ types.LchownFS = (*faultFS)(nil)
 
 // Lchown is [types.LchownFS].
-func (fsys *faultFS) Lchown(name string, uid, gid int) error {
+func (fsys *faultFS) Lchown(name string, uid int, gid int) error {
 	if err := fsys.maybeInjectFault("lchown", name); err != nil {
 		return err
 	}

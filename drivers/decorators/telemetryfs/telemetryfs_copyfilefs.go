@@ -26,7 +26,7 @@ import (
 var _ types.CopyFileFS = (*telemetryFS)(nil)
 
 // CopyFile is [types.CopyFileFS]. The span names both paths, as Rename's does.
-func (fsys *telemetryFS) CopyFile(srcPath, dstPath string) error {
+func (fsys *telemetryFS) CopyFile(srcPath string, dstPath string) error {
 	span, start := fsys.begin(opCopyFile)
 	err := polyfills.CopyFile(fsys.inner, srcPath, dstPath)
 	fsys.endRename(opCopyFile, srcPath, dstPath, span, start, err)

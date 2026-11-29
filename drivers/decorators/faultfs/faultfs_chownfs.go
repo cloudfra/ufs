@@ -25,7 +25,7 @@ import (
 var _ types.ChownFS = (*faultFS)(nil)
 
 // Chown is [types.ChownFS].
-func (fsys *faultFS) Chown(name string, uid, gid int) error {
+func (fsys *faultFS) Chown(name string, uid int, gid int) error {
 	if err := fsys.maybeInjectFault("chown", name); err != nil {
 		return err
 	}

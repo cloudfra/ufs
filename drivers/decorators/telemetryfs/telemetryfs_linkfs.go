@@ -26,7 +26,7 @@ import (
 var _ types.LinkFS = (*telemetryFS)(nil)
 
 // Link is [types.LinkFS]. The span names both paths, as Rename's does.
-func (fsys *telemetryFS) Link(oldname, newname string) error {
+func (fsys *telemetryFS) Link(oldname string, newname string) error {
 	span, start := fsys.begin(opLink)
 	err := polyfills.Link(fsys.inner, oldname, newname)
 	fsys.endRename(opLink, oldname, newname, span, start, err)

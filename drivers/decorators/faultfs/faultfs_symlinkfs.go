@@ -25,7 +25,7 @@ import (
 var _ types.SymlinkFS = (*faultFS)(nil)
 
 // Symlink is [types.SymlinkFS].
-func (fsys *faultFS) Symlink(oldname, newname string) error {
+func (fsys *faultFS) Symlink(oldname string, newname string) error {
 	if err := fsys.maybeInjectFault("symlink", newname); err != nil {
 		return err
 	}

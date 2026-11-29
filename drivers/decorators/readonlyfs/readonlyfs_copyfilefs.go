@@ -25,7 +25,7 @@ import (
 var _ types.CopyFileFS = (*readOnlyFS)(nil)
 
 // CopyFile is refused: the copy is a write to dstPath.
-func (fsys *readOnlyFS) CopyFile(srcPath, dstPath string) error {
+func (fsys *readOnlyFS) CopyFile(srcPath string, dstPath string) error {
 	if err := pathutil.Validate("copy", srcPath); err != nil {
 		return err
 	}

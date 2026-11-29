@@ -26,7 +26,7 @@ import (
 var _ types.SymlinkFS = (*telemetryFS)(nil)
 
 // Symlink is [types.SymlinkFS]. The span names the link it creates.
-func (fsys *telemetryFS) Symlink(oldname, newname string) error {
+func (fsys *telemetryFS) Symlink(oldname string, newname string) error {
 	span, start := fsys.begin(opSymlink)
 	err := polyfills.Symlink(fsys.inner, oldname, newname)
 	fsys.end(opSymlink, newname, span, start, err)

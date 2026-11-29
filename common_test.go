@@ -17,7 +17,10 @@ package ufs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/cloudfra/ufs/drivers/types"
@@ -179,5 +182,97 @@ func assertNotExist(tb testing.TB, fsys fs.FS, name string) {
 	tb.Helper()
 	if _, err := fs.Stat(fsys, name); !errors.Is(err, fs.ErrNotExist) {
 		tb.Errorf("Stat(%q) = %v, want %v", name, err, fs.ErrNotExist)
+	}
+}
+
+// recordingFS is a memFS that also answers the optional interfaces nestFS
+// passes through, writing down each call with the names it was given, so a
+// test can see that a call reached the file system holding the name, with the
+// name as that file system sees it.
+type recordingFS struct {
+	types.WriteFS
+	mu    sync.Mutex
+	calls []string
+}
+
+func newRecordingFS(t *testing.T) *recordingFS {
+	t.Helper()
+	return &recordingFS{WriteFS: mustBaseFS(t, "memory://")}
+}
+
+func (r *recordingFS) record(format string, a ...any) error {
+	r.mu.Lock()
+	r.calls = append(r.calls, fmt.Sprintf(format, a...))
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *recordingFS) Chmod(name string, mode fs.FileMode) error {
+	return r.record("chmod %s %o", name, mode)
+}
+
+func (r *recordingFS) Chown(name string, uid int, gid int) error {
+	return r.record("chown %s %d %d", name, uid, gid)
+}
+
+func (r *recordingFS) Lchown(name string, uid int, gid int) error {
+	return r.record("lchown %s %d %d", name, uid, gid)
+}
+
+func (r *recordingFS) Symlink(oldname string, newname string) error {
+	return r.record("symlink %s %s", oldname, newname)
+}
+
+func (r *recordingFS) Link(oldname string, newname string) error {
+	return r.record("link %s %s", oldname, newname)
+}
+
+func (r *recordingFS) Mkdir(name string, perm fs.FileMode) error {
+	return r.record("mkdir %s %o", name, perm)
+}
+
+func (r *recordingFS) CopyFile(src string, dst string) error {
+	return r.record("copy %s %s", src, dst)
+}
+
+func (r *recordingFS) took() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
+}
+
+// passesThrough calls call on a nest with inner mounted at "m" and checks that
+// inner received exactly want, which names the call and the mount-relative
+// paths it carried.
+func passesThrough(t *testing.T, call func(fsys FS) error, want string) {
+	t.Helper()
+	inner := newRecordingFS(t)
+	fsys, err := NewFSBuilder("memory://").MountFS("m", inner).Build(t.Context())
+	if err != nil {
+		t.Fatalf("Build = %v", err)
+	}
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+	if err := call(fsys); err != nil {
+		t.Errorf("%s through the nest = %v, want nil", want, err)
+	}
+	if got := inner.took(); !slices.Equal(got, []string{want}) {
+		t.Errorf("the mounted file system received %q, want %q", got, []string{want})
+	}
+}
+
+// refusedWhenClosed calls call on a closed nest and checks that it reports
+// fs.ErrClosed without reaching the file system below.
+func refusedWhenClosed(t *testing.T, call func(fsys FS) error) {
+	t.Helper()
+	inner := newRecordingFS(t)
+	fsys := WrapNestFS(t.Context(), inner)
+	if err := fsys.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(fsys); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("after Close = %v, want fs.ErrClosed", err)
+	}
+	if calls := inner.took(); len(calls) != 0 {
+		t.Errorf("a closed nest passed on %q", calls)
 	}
 }

@@ -20,12 +20,15 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	ufsdriversTesting "github.com/cloudfra/ufs/drivers/testing"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -242,7 +245,11 @@ func initTestGitRepo(t *testing.T, dir string, files map[string]string) error {
 		return err
 	}
 	for name, content := range files {
-		if err := osutil.WriteFile(filepath.Join(dir, name), []byte(content)); err != nil {
+		target := filepath.Join(dir, filepath.FromSlash(name))
+		if err := osutil.MkdirAll(filepath.Dir(target)); err != nil {
+			return err
+		}
+		if err := osutil.WriteFile(target, []byte(content)); err != nil {
 			return err
 		}
 	}
@@ -293,5 +300,52 @@ func TestNewGitFSErrorNamesRepository(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "could not clone "+missing) {
 		t.Errorf("New() = %q, want it to name the repository %q", err, missing)
+	}
+}
+
+// TestWritesRefused checks #560: a gitfs file system refuses every write with
+// fs.ErrPermission rather than accepting it into a clone that Close deletes,
+// and its URI names the repository, marked read-only, so it opens a gitfs file
+// system again.
+func TestWritesRefused(t *testing.T) {
+	t.Parallel()
+	srcDir := filepath.Join(t.TempDir(), "src.git")
+	if err := initTestGitRepo(t, srcDir, map[string]string{"hello.txt": "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := New(t.Context(), srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := fsys.Close(); err != nil {
+			t.Errorf("Close = %v", err)
+		}
+	})
+
+	if _, err := fsys.Create("new.txt"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Create = %v, want fs.ErrPermission", err)
+	}
+	if err := fsys.MkdirAll("dir", fs.ModePerm); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("MkdirAll = %v, want fs.ErrPermission", err)
+	}
+	if err := fsys.Remove("hello.txt"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Remove = %v, want fs.ErrPermission", err)
+	}
+	if err := fsys.RemoveAll("hello.txt"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("RemoveAll = %v, want fs.ErrPermission", err)
+	}
+	if err := fsys.(types.RenameFS).Rename("hello.txt", "moved.txt"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Rename = %v, want fs.ErrPermission", err)
+	}
+	if _, err := fsys.(types.OpenFileFS).OpenFile("hello.txt", os.O_WRONLY|os.O_TRUNC, 0); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("OpenFile for writing = %v, want fs.ErrPermission", err)
+	}
+	if data, err := fsys.ReadFile("hello.txt"); err != nil || string(data) != "hello" {
+		t.Errorf("ReadFile(hello.txt) = %q, %v, want the content left alone", data, err)
+	}
+	u, err := fsys.URI()
+	if err != nil || u == nil || u.Query().Get("ufs.ro") != "true" || strings.Contains(u.RawQuery, "ufs.options") {
+		t.Errorf("URI() = %v, %v, want the repository's address marked ufs.ro=true, as a read-only driver marks itself, and no decorator recorded", u, err)
 	}
 }

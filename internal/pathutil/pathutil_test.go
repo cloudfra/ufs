@@ -812,3 +812,21 @@ func TestValidateFileName(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateNamePairReportsItsOp checks that the op a pair of names is
+// checked for is the op its errors report, so a refused link does not say it
+// was a rename.
+func TestValidateNamePairReportsItsOp(t *testing.T) {
+	t.Parallel()
+	var pathErr *fs.PathError
+	if err := ValidateNamePair("link", "../a", "b"); !errors.As(err, &pathErr) || pathErr.Op != "link" || !errors.Is(err, fs.ErrInvalid) {
+		t.Errorf("ValidateNamePair(link, ../a, b) = %v, want a link *fs.PathError wrapping fs.ErrInvalid", err)
+	}
+	var linkErr *os.LinkError
+	if err := ValidateNamePair("link", "a", "."); !errors.As(err, &linkErr) || linkErr.Op != "link" || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("ValidateNamePair(link, a, .) = %v, want a link *os.LinkError wrapping fs.ErrPermission", err)
+	}
+	if err := ValidateNamePair("link", "a", "a/b"); err != nil {
+		t.Errorf("ValidateNamePair(link, a, a/b) = %v, want nil: only a rename refuses moving a name below itself", err)
+	}
+}

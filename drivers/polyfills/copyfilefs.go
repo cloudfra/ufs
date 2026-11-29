@@ -26,7 +26,9 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const copyFileOp = "copyfile"
+// copyFileOp is the op a copy's path errors carry, the one every native
+// [types.CopyFileFS] and the shared conformance suite use.
+const copyFileOp = "copy"
 
 // CopyFile copies the file at srcPath to dstPath within one file system,
 // keeping the contract of [types.CopyFileFS].
@@ -43,9 +45,9 @@ const copyFileOp = "copyfile"
 // is taken already reports an error wrapping [fs.ErrExist]. It is not atomic, so
 // a failure partway through can leave a partial file at dstPath. Only the
 // [types.OpenFileFS] path carries the source's permission bits, since Create
-// takes none, and the emulation refuses a root path with [fs.ErrInvalid] where a
-// native method would report [fs.ErrPermission].
-func CopyFile(fsys fs.FS, srcPath, dstPath string) error {
+// takes none. Either end being the root is refused with [fs.ErrPermission], as
+// the interface asks.
+func CopyFile(fsys fs.FS, srcPath string, dstPath string) error {
 	_, err := copyFile(fsys, srcPath, dstPath)
 	return err
 }
@@ -59,7 +61,7 @@ func CopyFile(fsys fs.FS, srcPath, dstPath string) error {
 // rename record only the names it can take back: a native copy that failed is
 // reported as creating nothing, because only the file system knows what its own
 // copy managed to write.
-func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
+func copyFile(fsys fs.FS, srcPath string, dstPath string) (created bool, err error) {
 	if cFS, ok := fsys.(types.CopyFileFS); ok {
 		if err := cFS.CopyFile(srcPath, dstPath); err != nil {
 			return false, err
@@ -67,8 +69,12 @@ func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
 		return true, nil
 	}
 	for _, name := range [2]string{srcPath, dstPath} {
-		if err := pathutil.ValidateFileName(copyFileOp, name); err != nil {
+		if err := pathutil.Validate(copyFileOp, name); err != nil {
 			return false, err
+		}
+		if pathutil.IsCwd(name) {
+			// The root, as [types.CopyFileFS] asks.
+			return false, ufserrors.NewPathError(copyFileOp, name, fs.ErrPermission)
 		}
 	}
 	// The write capability is probed before anything is read, so a file system
@@ -87,7 +93,7 @@ func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
 // systems reach. Create truncates whatever is at dstPath, so a destination that
 // is taken already is refused with a stat first, and Create takes no permission
 // bits, so the source's mode is not carried over.
-func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath, dstPath string) (created bool, err error) {
+func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath string, dstPath string) (created bool, err error) {
 	if _, err := fs.Stat(fsys, dstPath); err == nil {
 		return false, ufserrors.NewPathError(copyFileOp, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -114,7 +120,7 @@ func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath, dstPath st
 // which is the contract [types.CopyFileFS] sets and closes the window that a
 // separate stat of dstPath would leave, and the mode of the source can be given
 // to the new file.
-func copyViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, srcPath, dstPath string) (created bool, err error) {
+func copyViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, srcPath string, dstPath string) (created bool, err error) {
 	src, info, err := openSource(fsys, srcPath)
 	if err != nil {
 		return false, err

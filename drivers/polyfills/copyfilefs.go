@@ -47,7 +47,7 @@ const copyFileOp = "copy"
 // [types.OpenFileFS] path carries the source's permission bits, since Create
 // takes none. Either end being the root is refused with [fs.ErrPermission], as
 // the interface asks.
-func CopyFile(fsys fs.FS, srcPath, dstPath string) error {
+func CopyFile(fsys fs.FS, srcPath string, dstPath string) error {
 	_, err := copyFile(fsys, srcPath, dstPath)
 	return err
 }
@@ -61,7 +61,7 @@ func CopyFile(fsys fs.FS, srcPath, dstPath string) error {
 // rename record only the names it can take back: a native copy that failed is
 // reported as creating nothing, because only the file system knows what its own
 // copy managed to write.
-func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
+func copyFile(fsys fs.FS, srcPath string, dstPath string) (created bool, err error) {
 	if cFS, ok := fsys.(types.CopyFileFS); ok {
 		if err := cFS.CopyFile(srcPath, dstPath); err != nil {
 			return false, err
@@ -93,7 +93,7 @@ func copyFile(fsys fs.FS, srcPath, dstPath string) (created bool, err error) {
 // systems reach. Create truncates whatever is at dstPath, so a destination that
 // is taken already is refused with a stat first, and Create takes no permission
 // bits, so the source's mode is not carried over.
-func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath, dstPath string) (created bool, err error) {
+func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath string, dstPath string) (created bool, err error) {
 	if _, err := fs.Stat(fsys, dstPath); err == nil {
 		return false, ufserrors.NewPathError(copyFileOp, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
@@ -120,7 +120,7 @@ func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath, dstPath st
 // which is the contract [types.CopyFileFS] sets and closes the window that a
 // separate stat of dstPath would leave, and the mode of the source can be given
 // to the new file.
-func copyViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, srcPath, dstPath string) (created bool, err error) {
+func copyViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, srcPath string, dstPath string) (created bool, err error) {
 	src, info, err := openSource(fsys, srcPath)
 	if err != nil {
 		return false, err

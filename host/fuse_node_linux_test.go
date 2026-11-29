@@ -176,16 +176,6 @@ type writeOnlyFS struct {
 	types.WriteFS
 }
 
-func newMemFS(t *testing.T) types.WriteFS {
-	t.Helper()
-	fsys, err := ufs.New(t.Context(), "memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(validateClose(t, fsys))
-	return fsys
-}
-
 func hostContent(t *testing.T, name string) string {
 	t.Helper()
 	data, err := osutil.ReadFile(name)

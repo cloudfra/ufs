@@ -23,7 +23,6 @@ import (
 	"testing"
 
 	"github.com/cloudfra/ufs"
-	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -75,16 +74,6 @@ func TestCutTree(t *testing.T) {
 			t.Errorf("cutTree(%q, %q) = %q, %t, want %q, %t", tc.p, tc.root, rest, ok, tc.rest, tc.ok)
 		}
 	}
-}
-
-func newMemFS(t *testing.T) types.WriteFS {
-	t.Helper()
-	fsys, err := ufs.New(t.Context(), "memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(validateClose(t, fsys))
-	return fsys
 }
 
 func TestWriteBack(t *testing.T) {

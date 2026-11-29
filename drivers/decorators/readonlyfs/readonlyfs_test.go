@@ -354,8 +354,10 @@ func TestWrap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := fsys.(*readOnlyFS); !ok {
-		t.Errorf("wrap with Enabled=true = %T, want *readOnlyFS", fsys)
+	switch fsys.(type) {
+	case *readOnlyFS, *watchReadOnlyFS:
+	default:
+		t.Errorf("wrap with Enabled=true = %T, want the read-only view", fsys)
 	}
 }
 

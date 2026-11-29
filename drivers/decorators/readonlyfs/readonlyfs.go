@@ -96,11 +96,17 @@ type readOnlyFS struct {
 // given a flag that writes, creates or truncates, and whose Stat, Lstat, ReadDir,
 // Open and OpenFile results never report write permission bits, so an emulator
 // such as a FUSE server does not advertise the files as writable. Every other read
-// operation delegates to inner unchanged.
+// operation delegates to inner unchanged. The optional interfaces that write
+// (Chmod, Chown, Lchown, Chtimes, Symlink, Link, Mkdir, CopyFile, WriteFile)
+// are refused the same way, and Watch is passed through when inner watches.
 func New(inner types.ReadFS) types.WriteFS {
-	return &readOnlyFS{
+	fsys := &readOnlyFS{
 		ReadFS: inner,
 	}
+	if w, ok := inner.(types.Watcher); ok {
+		return &watchReadOnlyFS{readOnlyFS: fsys, watcher: w}
+	}
+	return fsys
 }
 
 // Open returns a handle whose Stat mode is masked, keeping whatever interfaces

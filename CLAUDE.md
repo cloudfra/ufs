@@ -129,6 +129,16 @@ package, because a decorator must be able to record itself without importing
 written without that prefix is a mount point inside the FS, so the prefixed
 names stay with the base URI and are not usable as a mount point.
 
+nestFS and the decorators pass the optional interfaces (Chmod, Chown,
+Lchown, Chtimes, Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile) through
+to the file system holding the name via `drivers/polyfills`, so a native
+method below a mount or a decorator stays reachable; a method no layer
+implements comes back wrapping `errors.ErrUnsupported`. readOnlyFS refuses
+every one that writes with `fs.ErrPermission`. A decorator claims `Watch` only
+when the file system it wraps watches (a separate `watch…FS` type). nestFS
+copies across two mounts by streaming and refuses a hard link across two as
+unsupported.
+
 The fstab `ro` option and the implicit read-only null root both map to the
 `readOnly` option, so they need `drivers/decorators/readonlyfs` imported.
 

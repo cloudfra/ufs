@@ -27,6 +27,7 @@ import (
 
 	"github.com/cloudfra/ufs"
 	_ "github.com/cloudfra/ufs/drivers/core"
+	ufsdecoratorsTesting "github.com/cloudfra/ufs/drivers/decorators/testing"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -244,6 +245,21 @@ func TestFaultInjectorAlwaysErrors(t *testing.T) {
 		{"RemoveAll", func() error { return fsys.RemoveAll("subdir") }},
 		{"Rename", func() error { return ops.Rename(fsys, "a.txt", "b.txt") }},
 		{"Chtimes", func() error { return chtimesFS.Chtimes("a.txt", time.Time{}, time.Now()) }},
+		{"Chmod", func() error { return fsys.(types.ChmodFS).Chmod("a.txt", 0o600) }},
+		{"Chown", func() error { return fsys.(types.ChownFS).Chown("a.txt", 0, 0) }},
+		{"Lchown", func() error { return fsys.(types.LchownFS).Lchown("a.txt", 0, 0) }},
+		{"Symlink", func() error { return fsys.(types.SymlinkFS).Symlink("a.txt", "l") }},
+		{"Link", func() error { return fsys.(types.LinkFS).Link("a.txt", "h") }},
+		{"Mkdir", func() error { return fsys.(types.MkdirFS).Mkdir("d", 0o755) }},
+		{"CopyFile", func() error { return fsys.(types.CopyFileFS).CopyFile("a.txt", "c.txt") }},
+		{"WriteFile", func() error { return fsys.(types.WriteFileFS).WriteFile("w.txt", nil, 0o644) }},
+		{"Watch", func() error {
+			closer, err := fsys.(types.Watcher).Watch(t.Context(), ".", func(types.NotifyOp, string) {})
+			if err == nil {
+				return closer.Close()
+			}
+			return err
+		}},
 	}
 
 	for _, tc := range tests {
@@ -255,6 +271,50 @@ func TestFaultInjectorAlwaysErrors(t *testing.T) {
 		})
 	}
 }
+
+// TestFaultFSOptionalPassThrough checks, with no faults configured, that the
+// optional methods reach the wrapped file system, and that the decorator
+// watches only when that file system does.
+func TestFaultFSOptionalPassThrough(t *testing.T) {
+	t.Parallel()
+	inner := ufsdecoratorsTesting.InnerFS(t)
+	fsys, err := newFaultFS(inner, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	if err := fsys.(types.MkdirFS).Mkdir("d", 0o755); err != nil {
+		t.Fatalf("Mkdir(d) = %v", err)
+	}
+	if err := fsys.(types.WriteFileFS).WriteFile("d/w.txt", []byte("written"), 0o644); err != nil {
+		t.Fatalf("WriteFile(d/w.txt) = %v", err)
+	}
+	if err := fsys.(types.CopyFileFS).CopyFile("d/w.txt", "d/c.txt"); err != nil {
+		t.Fatalf("CopyFile = %v", err)
+	}
+	if got, err := inner.ReadFile("d/c.txt"); err != nil || string(got) != "written" {
+		t.Errorf("d/c.txt on the wrapped file system = %q, %v, want %q", got, err, "written")
+	}
+	// The wrapped memFS has no Chmod, so the polyfill's answer comes through.
+	if err := fsys.(types.ChmodFS).Chmod("d/w.txt", 0o600); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Chmod over memFS = %v, want errors.ErrUnsupported", err)
+	}
+
+	if _, ok := fsys.(types.Watcher); !ok {
+		t.Errorf("%T over a watching file system does not watch", fsys)
+	}
+	plain, err := newFaultFS(notWatching{inner}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := plain.(types.Watcher); ok {
+		t.Errorf("%T over a file system that does not watch claims to watch", plain)
+	}
+}
+
+// notWatching hides Watch.
+type notWatching struct{ types.WriteFS }
 
 func TestFaultInjectorReturnsRealisticErrors(t *testing.T) {
 	t.Parallel()
@@ -576,7 +636,7 @@ func TestFaultInjectorZeroValueConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := fsys.(*faultFS); ok {
+	if isFaultFS(fsys) {
 		t.Error("wrap with zero-value Options should not wrap in faultFS")
 	}
 
@@ -584,9 +644,18 @@ func TestFaultInjectorZeroValueConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := fsys.(*faultFS); !ok {
+	if !isFaultFS(fsys) {
 		t.Error("wrap with non-zero Options should wrap in faultFS")
 	}
+}
+
+// isFaultFS reports whether fsys is the decorator, watching or not.
+func isFaultFS(fsys types.WriteFS) bool {
+	switch fsys.(type) {
+	case *faultFS, *watchFaultFS:
+		return true
+	}
+	return false
 }
 
 func TestOptionsDecode(t *testing.T) {

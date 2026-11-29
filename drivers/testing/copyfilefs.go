@@ -58,12 +58,31 @@ func copyFileFS(t *testing.T, args Args, createFSFunc func(t *testing.T) types.S
 		requireType[types.CopyFileFS](t, args)
 		t.Parallel()
 		copyFileFSInvalidPath(t, args, requireFSTypeFunc[types.CopyFileFS](t, createFSFunc))
+		if args.ReadOnly {
+			// The rest seed the tree they copy in, which a read-only fixture
+			// refuses; it is only asked to refuse the copy.
+			copyFileReadOnly(t, requireFSTypeFunc[types.CopyFileFS](t, createFSFunc))
+			return
+		}
 		copyFileInvalidPaths(t, args, requireFSTypeFunc[copyFileFSForTest](t, createFSFunc))
 		copyFileCopies(t, args, requireFSTypeFunc[copyFileFSForTest](t, createFSFunc))
 		copyFileRefusals(t, args, requireFSTypeFunc[copyFileFSForTest](t, createFSFunc))
 		copyFileSameFileVariations(t, args, requireFSTypeFunc[types.CopyFileFS](t, createFSFunc))
 		copyFileIndependent(t, args, requireFSTypeFunc[copyFileFSForTest](t, createFSFunc))
 		copyFileLarge(t, args, requireFSTypeFunc[copyFileFSForTest](t, createFSFunc))
+	})
+}
+
+// copyFileReadOnly checks that a read-only file system refuses a copy with
+// fs.ErrPermission.
+func copyFileReadOnly(t *testing.T, createFSFunc func(t *testing.T) types.CopyFileFS) {
+	t.Run("copyFileReadOnly", func(t *testing.T) {
+		t.Parallel()
+		fsys := createFSFunc(t)
+		t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+		if err := fsys.CopyFile("a.txt", "copy.txt"); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("CopyFile on a read-only file system = %v, want fs.ErrPermission", err)
+		}
 	})
 }
 

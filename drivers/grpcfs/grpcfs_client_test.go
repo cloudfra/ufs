@@ -341,7 +341,7 @@ func localServed(tb testing.TB) types.WriteFS {
 	return fsys
 }
 
-func mustWrite(tb testing.TB, fsys types.WriteFS, name, content string) {
+func mustWrite(tb testing.TB, fsys types.WriteFS, name string, content string) {
 	tb.Helper()
 	if err := polyfills.WriteFile(fsys, name, []byte(content), 0o644); err != nil {
 		tb.Fatalf("WriteFile(%q): %v", name, err)

@@ -28,16 +28,16 @@ var (
 )
 
 // Chown changes the owner of name, following a trailing symbolic link.
-func (fsys *grpcFS) Chown(name string, uid, gid int) error {
+func (fsys *grpcFS) Chown(name string, uid int, gid int) error {
 	return fsys.chown("chown", name, uid, gid, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
 }
 
 // Lchown changes the owner of name without following a trailing symbolic link.
-func (fsys *grpcFS) Lchown(name string, uid, gid int) error {
+func (fsys *grpcFS) Lchown(name string, uid int, gid int) error {
 	return fsys.chown("lchown", name, uid, gid, proto.SymlinkHandling_SYMLINK_HANDLING_NO_FOLLOW)
 }
 
-func (fsys *grpcFS) chown(op, name string, uid, gid int, links proto.SymlinkHandling) error {
+func (fsys *grpcFS) chown(op string, name string, uid int, gid int, links proto.SymlinkHandling) error {
 	return fsys.pathCall(op, name, func() error {
 		_, err := fsys.client.Chown(fsys.ctx, &proto.ChownRequest{
 			Name: name, Uid: int64(uid), Gid: int64(gid), SymlinkHandling: links,

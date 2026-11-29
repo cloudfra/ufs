@@ -220,7 +220,7 @@ func (fsys *grpcFS) Release() error {
 
 // pathCall validates name, refuses a closed file system, and runs one rpc
 // whose error is reported as a *fs.PathError for name.
-func (fsys *grpcFS) pathCall(op, name string, call func() error) error {
+func (fsys *grpcFS) pathCall(op string, name string, call func() error) error {
 	if err := fsys.closedErr(op, name); err != nil {
 		return err
 	}

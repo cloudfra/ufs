@@ -28,7 +28,7 @@ import (
 var _ types.LinkFS = (*grpcFS)(nil)
 
 // Link creates newname as a hard link to oldname.
-func (fsys *grpcFS) Link(oldname, newname string) error {
+func (fsys *grpcFS) Link(oldname string, newname string) error {
 	if err := pathutil.ValidateNamePair("link", oldname, newname); err != nil {
 		return err
 	}

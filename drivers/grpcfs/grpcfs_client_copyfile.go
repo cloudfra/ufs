@@ -31,7 +31,7 @@ var _ types.CopyFileFS = (*grpcFS)(nil)
 // CopyFile copies srcPath to dstPath on the server, so the content does not
 // travel to the client and back. Either end being the root is refused with
 // [fs.ErrPermission], as [types.CopyFileFS] asks.
-func (fsys *grpcFS) CopyFile(srcPath, dstPath string) error {
+func (fsys *grpcFS) CopyFile(srcPath string, dstPath string) error {
 	const op = "copy"
 	if err := fsys.closedErr(op, srcPath); err != nil {
 		return err

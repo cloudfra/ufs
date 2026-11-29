@@ -30,7 +30,7 @@ var _ types.RenameFS = (*grpcFS)(nil)
 
 // Rename moves oldPath to newPath on the server, which never moves the content
 // over the network even when the served file system has no rename of its own.
-func (fsys *grpcFS) Rename(oldPath, newPath string) error {
+func (fsys *grpcFS) Rename(oldPath string, newPath string) error {
 	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
 		return err
 	}

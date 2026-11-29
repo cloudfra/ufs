@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"path"
 	"sync"
 	"syscall"
@@ -32,6 +33,7 @@ import (
 	fusefs "github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/drivers/wrappers/syncfs"
 	"github.com/cloudfra/ufs/internal/pathutil"
@@ -39,28 +41,49 @@ import (
 	"github.com/cloudfra/ufs/ops"
 )
 
-// Not implemented FUSE operations (ufs has no support for these):
-//   - Setattr  (chmod, chown, truncate, utimes)
+// Every operation that changes the tree goes through the entry point in
+// drivers/polyfills (or ops.Rename) for the ufs interface it maps to, so a
+// driver that implements the interface natively is used directly and one that
+// does not gets the polyfill's emulation, or its unimplemented error, which is
+// answered with ENOTSUP:
+//
+//   - Open, Create: [types.OpenFileFS] through polyfills.OpenFile, so O_TRUNC,
+//     O_EXCL and a write that keeps the content are what the driver makes of
+//     them, and a new file gets the mode it is created with.
+//   - Mkdir: [types.MkdirFS] through polyfills.Mkdir, one level only.
+//   - Setattr: [types.ChmodFS]; [types.ChownFS], or [types.LchownFS] for a
+//     symbolic link; [types.ChtimesFS]; and a truncate of the handle, of a
+//     handle opened for it, or an O_TRUNC open for a truncate to zero.
+//   - Symlink: [types.SymlinkFS]. Link: [types.LinkFS].
+//   - Unlink, Rmdir: [types.RemoveFS]. Rename: ops.Rename ([types.RenameFS]).
+//   - Fsync: the Sync of the driver's handle, when it has one.
+//
+// Not implemented FUSE operations (ufs has no interface for these):
+//   - Mknod    (device nodes, FIFOs and sockets; a regular file is Create)
 //   - Rename with RENAME_EXCHANGE or RENAME_WHITEOUT
-//   - Link     (hard links)
-//   - Symlink
 //   - Xattr    (getxattr, setxattr, listxattr, removexattr)
 //   - Locking  (getlk, setlk, setlkw)
 //   - Fallocate
-//   - CopyFileRange
+//   - CopyFileRange: [types.CopyFileFS] copies a whole file to a name that
+//     does not exist yet, while copy_file_range(2) copies a range between two
+//     handles that are open already; the kernel falls back to reads and writes.
+//   - Statfs: [types.DeviceInfoGet] reports no capacity, so the zeroed answer
+//     go-fuse gives is all there is to say.
 
 // roFuseNode is the read-only FUSE node interface: stat, lookup, directory
-// listing, file open (read path only), and symlink resolution.
+// listing, file open (read path only), symlink resolution and fsync.
 type roFuseNode interface {
 	fusefs.NodeGetattrer
 	fusefs.NodeLookuper
 	fusefs.NodeReaddirer
 	fusefs.NodeOpener
 	fusefs.NodeReadlinker
+	fusefs.NodeFsyncer
 }
 
 // rwFuseNode extends roFuseNode with write operations: file creation, directory
-// creation, file deletion, directory removal, and renaming.
+// creation, file deletion, directory removal, renaming, links, and changes of
+// attributes.
 type rwFuseNode interface {
 	roFuseNode
 	fusefs.NodeCreater
@@ -68,6 +91,9 @@ type rwFuseNode interface {
 	fusefs.NodeUnlinker
 	fusefs.NodeRmdirer
 	fusefs.NodeRenamer
+	fusefs.NodeSetattrer
+	fusefs.NodeSymlinker
+	fusefs.NodeLinker
 }
 
 // fuseFileHandler provides read, write, and release operations on an open file
@@ -82,8 +108,22 @@ type fuseFileHandler interface {
 // name.
 const renameNoReplace = 0x1
 
+// fuseOpenFlags are the open(2) flags handed on to the driver: the access mode
+// and the flags that decide whether a name is created or emptied. O_APPEND is
+// left out because the kernel already sends every append write at the end of
+// the file, and a handle opened for append refuses a write at an offset (an
+// [os.File] does). The rest (O_NONBLOCK, O_DIRECT, O_SYNC, FMODE_EXEC, ...)
+// mean nothing to a ufs file system.
+const fuseOpenFlags = syscall.O_ACCMODE | syscall.O_CREAT | syscall.O_EXCL | syscall.O_TRUNC
+
 var (
 	fuseAttrTimeout = time.Second
+
+	// processOwner is the owner reported for a node whose file information
+	// names none, which is every node of a driver other than the local disk.
+	// Without it every such node would belong to root, and the access check
+	// go-fuse answers access(2) with would refuse the user who mounted it.
+	processOwner = fuse.Owner{Uid: clampToUint32(os.Getuid()), Gid: clampToUint32(os.Getgid())}
 
 	_ rwFuseNode      = (*fuseNode)(nil)
 	_ fuseFileHandler = (*fuseFileHandle)(nil)
@@ -110,10 +150,7 @@ func mount(ctx context.Context, fsys types.ReadFS, mountPath string) (MountServe
 	opts := &fusefs.Options{
 		AttrTimeout:  &fuseAttrTimeout,
 		EntryTimeout: &fuseAttrTimeout,
-		MountOptions: fuse.MountOptions{
-			FsName: fsys.String(),
-			Name:   "ufs",
-		},
+		MountOptions: fuseMountOptions(fsys),
 	}
 
 	server, err := fusefs.Mount(mountPath, root, opts)
@@ -137,6 +174,21 @@ func mount(ctx context.Context, fsys types.ReadFS, mountPath string) (MountServe
 	}()
 
 	return hostServer, nil
+}
+
+// fuseMountOptions returns the options fsys is mounted with.
+//
+// With atomic O_TRUNC the kernel sends open(O_TRUNC) of an existing file as one
+// OPEN that carries the flag, rather than an OPEN without it followed by a
+// SETATTR of size zero. A driver that writes whole files can only empty a file
+// by replacing it, which an open can ask for and the truncate of an open
+// handle cannot, so without it such a file could not be overwritten.
+func fuseMountOptions(fsys types.ReadFS) fuse.MountOptions {
+	return fuse.MountOptions{
+		FsName:            fsys.String(),
+		Name:              "ufs",
+		ExtraCapabilities: fuse.CAP_ATOMIC_O_TRUNC,
+	}
 }
 
 type fuseHostServer struct {
@@ -191,8 +243,18 @@ func (n *fuseNode) newChild(ctx context.Context, fi fs.FileInfo) *fusefs.Inode {
 	return n.NewPersistentInode(ctx, child, fusefs.StableAttr{Mode: fuseMode(fi.Mode())})
 }
 
+// writable reports whether the mounted file system can be changed at all. A
+// file system that is only a [types.ReadFS] is answered with EROFS before any
+// interface for the change is looked for.
+func (n *fuseNode) writable() bool {
+	_, ok := n.fsys.(types.WriteFS)
+	return ok
+}
+
+// Getattr reports the node itself rather than what a symbolic link points at:
+// the kernel follows links on its own, with Readlink.
 func (n *fuseNode) Getattr(_ context.Context, _ fusefs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	fi, err := n.fsys.Stat(n.fsPath())
+	fi, err := n.fsys.Lstat(n.fsPath())
 	if err != nil {
 		return fuseErrno(err)
 	}
@@ -201,8 +263,13 @@ func (n *fuseNode) Getattr(_ context.Context, _ fusefs.FileHandle, out *fuse.Att
 }
 
 func (n *fuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
-	childPath := n.childPath(name)
-	fi, err := n.fsys.Stat(childPath)
+	return n.lookupChild(ctx, n.childPath(name), out)
+}
+
+// lookupChild answers a lookup of childPath, the name of a child of n, with a
+// new inode for what is there now.
+func (n *fuseNode) lookupChild(ctx context.Context, childPath string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
+	fi, err := n.fsys.Lstat(childPath)
 	if err != nil {
 		return nil, fuseErrno(err)
 	}
@@ -216,38 +283,37 @@ func (n *fuseNode) Readdir(_ context.Context) (fusefs.DirStream, syscall.Errno) 
 	if err != nil {
 		return nil, fuseErrno(err)
 	}
-	fuseEntries := make([]fuse.DirEntry, 0, len(entries))
-	for _, e := range entries {
-		info, infoErr := e.Info()
-		if infoErr != nil {
-			continue
-		}
-		fuseEntries = append(fuseEntries, fuse.DirEntry{
+	// The kernel takes only the type of each entry from a listing, which the
+	// entry carries itself, so no entry is asked for the full file information
+	// that a driver may have to look up.
+	fuseEntries := make([]fuse.DirEntry, len(entries))
+	for i, e := range entries {
+		fuseEntries[i] = fuse.DirEntry{
 			Name: e.Name(),
-			Mode: fuseMode(info.Mode()),
-		})
+			Mode: fuseMode(e.Type()),
+		}
 	}
 	return fusefs.NewListDirStream(fuseEntries), 0
 }
 
+// Open opens the node's file. A plain read is Open; an open that writes or
+// truncates goes to polyfills.OpenFile, which hands the flags to the driver's
+// own OpenFile and otherwise emulates them with Create. A write that keeps the
+// content needs the driver's OpenFile and is ENOTSUP without it, because Create
+// would throw the content away.
 func (n *fuseNode) Open(_ context.Context, flags uint32) (fusefs.FileHandle, uint32, syscall.Errno) {
-	if flags&(syscall.O_WRONLY|syscall.O_RDWR|syscall.O_TRUNC) != 0 {
-		wfs, ok := n.fsys.(types.WriteFS)
-		if !ok {
-			return nil, 0, syscall.EROFS
-		}
-		// TODO: Support write-opens without O_TRUNC by introducing an
-		// OpenFile/Append method on FS (see github.com/cloudfra/ufs/issues/218).
-		if flags&syscall.O_TRUNC == 0 {
-			return nil, 0, syscall.ENOTSUP
-		}
-		f, err := wfs.Create(n.fsPath())
+	flag := int(flags & fuseOpenFlags)
+	if flag == os.O_RDONLY {
+		f, err := n.fsys.Open(n.fsPath())
 		if err != nil {
 			return nil, 0, fuseErrno(err)
 		}
 		return newFuseFileHandle(f), 0, 0
 	}
-	f, err := n.fsys.Open(n.fsPath())
+	if !n.writable() {
+		return nil, 0, syscall.EROFS
+	}
+	f, err := polyfills.OpenFile(n.fsys, n.fsPath(), flag, 0)
 	if err != nil {
 		return nil, 0, fuseErrno(err)
 	}
@@ -262,17 +328,19 @@ func (n *fuseNode) Readlink(_ context.Context) ([]byte, syscall.Errno) {
 	return []byte(target), 0
 }
 
-func (n *fuseNode) Create(ctx context.Context, name string, mode uint32, _ uint32, out *fuse.EntryOut) (*fusefs.Inode, fusefs.FileHandle, uint32, syscall.Errno) {
-	wfs, ok := n.fsys.(types.WriteFS)
-	if !ok {
+// Create creates and opens name through polyfills.OpenFile with the open flags
+// and the mode the kernel passes (the umask already applied): O_EXCL is
+// honored, and a driver with its own OpenFile gives the new file that mode.
+func (n *fuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fusefs.Inode, fusefs.FileHandle, uint32, syscall.Errno) {
+	if !n.writable() {
 		return nil, nil, 0, syscall.EROFS
 	}
 	childPath := n.childPath(name)
-	f, err := wfs.Create(childPath)
+	f, err := polyfills.OpenFile(n.fsys, childPath, int(flags&fuseOpenFlags)|os.O_CREATE, fileModeFromPOSIX(mode))
 	if err != nil {
 		return nil, nil, 0, fuseErrno(err)
 	}
-	fi, statErr := n.fsys.Stat(childPath)
+	fi, statErr := n.fsys.Lstat(childPath)
 	if errors.Is(statErr, fs.ErrNotExist) {
 		// The create was accepted but the driver has nothing to report about the
 		// name yet, which is what a Create that delivers at Close means: the
@@ -281,7 +349,7 @@ func (n *fuseNode) Create(ctx context.Context, name string, mode uint32, _ uint3
 		// and the driver took the create, so the mode the kernel asked for and an
 		// empty file are all that can honestly be answered here; what the name
 		// really holds arrives at the next lookup, once the write is in.
-		fi = types.NewFileInfo(name, 0, fs.FileMode(mode)&fs.ModePerm, time.Now())
+		fi = types.NewFileInfo(name, 0, fileModeFromPOSIX(mode), time.Now())
 	} else if statErr != nil {
 		if err := f.Close(); err != nil {
 			slog.WarnContext(ctx, "error closing file", "error", err, "stat.error", statErr, "name", childPath)
@@ -293,27 +361,200 @@ func (n *fuseNode) Create(ctx context.Context, name string, mode uint32, _ uint3
 	return child, newFuseFileHandle(f), 0, 0
 }
 
+// Mkdir creates the one directory name with polyfills.Mkdir, which uses the
+// driver's Mkdir, or its MkdirAll once the parent is known to exist. Mkdir
+// answers a directory that exists as a no-op where mkdir(2) answers EEXIST, so
+// the name is looked up first.
 func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
-	wfs, ok := n.fsys.(types.WriteFS)
-	if !ok {
+	if !n.writable() {
 		return nil, syscall.EROFS
 	}
 	childPath := n.childPath(name)
-	if _, err := n.fsys.Stat(childPath); err == nil {
+	if _, err := n.fsys.Lstat(childPath); err == nil {
 		return nil, syscall.EEXIST
 	}
-	// TODO: Introduce Mkdir (single-level) to the FS interface so that we
-	// don't automatically create all intermediate directories.
-	if err := wfs.MkdirAll(childPath, fs.FileMode(mode)); err != nil {
+	if err := polyfills.Mkdir(n.fsys, childPath, fileModeFromPOSIX(mode)); err != nil {
 		return nil, fuseErrno(err)
 	}
-	fi, err := n.fsys.Stat(childPath)
+	return n.lookupChild(ctx, childPath, out)
+}
+
+// Symlink creates name as a symbolic link to target with polyfills.Symlink.
+// The target is stored as the kernel passes it, unresolved, which is how
+// symlink(2) keeps it. A driver without [types.SymlinkFS] is ENOTSUP.
+func (n *fuseNode) Symlink(ctx context.Context, target string, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
+	if !n.writable() {
+		return nil, syscall.EROFS
+	}
+	childPath := n.childPath(name)
+	if err := polyfills.Symlink(n.fsys, target, childPath); err != nil {
+		return nil, fuseErrno(err)
+	}
+	return n.lookupChild(ctx, childPath, out)
+}
+
+// Link creates name as a hard link to target with polyfills.Link. The new name
+// is answered with target's own inode, since the two names are one file now. A
+// driver without [types.LinkFS] is ENOTSUP.
+func (n *fuseNode) Link(_ context.Context, target fusefs.InodeEmbedder, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
+	if !n.writable() {
+		return nil, syscall.EROFS
+	}
+	src, ok := target.(*fuseNode)
+	if !ok {
+		return nil, syscall.EXDEV
+	}
+	childPath := n.childPath(name)
+	if err := polyfills.Link(n.fsys, src.fsPath(), childPath); err != nil {
+		return nil, fuseErrno(err)
+	}
+	fi, err := n.fsys.Lstat(childPath)
 	if err != nil {
 		return nil, fuseErrno(err)
 	}
-	child := n.newChild(ctx, fi)
 	fuseAttrFromFileInfo(fi, &out.Attr)
-	return child, 0
+	return src.EmbeddedInode(), 0
+}
+
+// Setattr carries out chmod, chown, truncate and utimes, in that order (a
+// truncate moves the modification time, so a time given in the same call comes
+// after it, while a time of now is the truncate's own; see timesNow), and
+// answers with the attributes that result. Each change goes
+// through the polyfill for its interface, and the first that fails stops the
+// rest. A symbolic link is changed itself: its owner through LchownFS, and its
+// times not at all (ENOTSUP), since ChtimesFS follows links.
+func (n *fuseNode) Setattr(ctx context.Context, f fusefs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if !n.writable() {
+		return syscall.EROFS
+	}
+	name := n.fsPath()
+	symlink := n.StableAttr().Mode&syscall.S_IFMT == syscall.S_IFLNK
+	if mode, ok := in.GetMode(); ok {
+		if err := polyfills.Chmod(n.fsys, name, fileModeFromPOSIX(mode)); err != nil {
+			return fuseErrno(err)
+		}
+	}
+	uid, uidOK := in.GetUID()
+	gid, gidOK := in.GetGID()
+	if uidOK || gidOK {
+		// -1 leaves that half of the ownership alone.
+		owner, group := -1, -1
+		if uidOK {
+			owner = int(uid)
+		}
+		if gidOK {
+			group = int(gid)
+		}
+		chown := polyfills.Chown
+		if symlink {
+			chown = polyfills.Lchown
+		}
+		if err := chown(n.fsys, name, owner, group); err != nil {
+			return fuseErrno(err)
+		}
+	}
+	size, sizeOK := in.GetSize()
+	if sizeOK {
+		if errno := n.truncate(f, name, clampToInt64(size)); errno != 0 {
+			return errno
+		}
+	}
+	mtime, mtimeOK := in.GetMTime()
+	atime, atimeOK := in.GetATime()
+	if (mtimeOK || atimeOK) && (!sizeOK || !timesNow(in)) {
+		if symlink {
+			return syscall.ENOTSUP
+		}
+		// A time that is not given is the zero time, which Chtimes leaves alone.
+		if err := polyfills.Chtimes(n.fsys, name, atime, mtime); err != nil {
+			return fuseErrno(err)
+		}
+	}
+	return n.Getattr(ctx, f, out)
+}
+
+// timesNow reports whether every time in is set to the current time rather
+// than to a time of the caller's. truncate(2) and ftruncate(2) arrive as a size
+// together with a modification time of now, which the truncate has already
+// given the file, so that time is not set again: a driver without ChtimesFS
+// would otherwise fail a truncate that has been carried out.
+func timesNow(in *fuse.SetAttrIn) bool {
+	if in.Valid&fuse.FATTR_MTIME != 0 && in.Valid&fuse.FATTR_MTIME_NOW == 0 {
+		return false
+	}
+	if in.Valid&fuse.FATTR_ATIME != 0 && in.Valid&fuse.FATTR_ATIME_NOW == 0 {
+		return false
+	}
+	return true
+}
+
+// truncater is the Truncate of an [os.File], which a driver's handle may have.
+type truncater interface {
+	Truncate(size int64) error
+}
+
+// truncate sets the size of the node's file to size.
+//
+// ftruncate(2) brings the handle it was called on, and that handle is truncated
+// itself: emptying the name instead would let a driver that keeps the content
+// in the handle, as memFS does, write the old content back. truncate(2) brings
+// none, so a truncate to zero is an O_TRUNC open, which a driver that writes
+// whole files can do too, and any other size needs a handle that can be
+// truncated. A size the file already has needs nothing.
+func (n *fuseNode) truncate(f fusefs.FileHandle, name string, size int64) syscall.Errno {
+	if fh, ok := f.(*fuseFileHandle); ok {
+		err := fh.file.Truncate(size)
+		if errors.Is(err, errors.ErrUnsupported) {
+			if info, statErr := fh.file.Stat(); statErr == nil && info.Size() == size {
+				return 0
+			}
+			return syscall.ENOTSUP
+		}
+		return fuseErrno(err)
+	}
+	info, err := n.fsys.Lstat(name)
+	if err != nil {
+		return fuseErrno(err)
+	}
+	if info.IsDir() {
+		return syscall.EISDIR
+	}
+	if info.Size() == size {
+		return 0
+	}
+	flag := os.O_WRONLY
+	if size == 0 {
+		flag |= os.O_TRUNC
+	}
+	file, err := polyfills.OpenFile(n.fsys, name, flag, 0)
+	if err != nil {
+		return fuseErrno(err)
+	}
+	if size != 0 {
+		if t, ok := file.(truncater); ok {
+			err = t.Truncate(size)
+		} else {
+			err = syscall.ENOTSUP
+		}
+	}
+	return fuseErrno(ufserrors.Join(err, file.Close()))
+}
+
+// Fsync commits what was written through the handle with the Sync of the
+// driver's handle. A handle without one has nothing it can commit before
+// Close, so the call succeeds, as it does for a directory: ENOTSUP would fail
+// fsync(2) in every program that calls it, and ENOSYS would make the kernel
+// stop asking for the whole volume, including the handles that can sync.
+func (n *fuseNode) Fsync(_ context.Context, f fusefs.FileHandle, _ uint32) syscall.Errno {
+	fh, ok := f.(*fuseFileHandle)
+	if !ok {
+		return 0
+	}
+	err := fh.file.Sync()
+	if errors.Is(err, errors.ErrUnsupported) {
+		return 0
+	}
+	return fuseErrno(err)
 }
 
 func (n *fuseNode) Unlink(_ context.Context, name string) syscall.Errno {
@@ -421,6 +662,7 @@ func renameReplacing(ctx context.Context, fsys types.WriteFS, oldPath, newPath s
 // to one goroutine at a time, so the file is shared through a [syncfs.File]: a
 // read or write at an offset is one call there however the driver's handle
 // carries it out, never a seek and a transfer that another request can split.
+// A truncate or sync through the node goes through the same [syncfs.File].
 type fuseFileHandle struct {
 	file *syncfs.File
 }
@@ -480,6 +722,13 @@ func fuseErrno(err error) syscall.Errno {
 	if errors.Is(err, ufserrors.ErrDirNotEmpty) {
 		return syscall.ENOTEMPTY
 	}
+	if errors.Is(err, errors.ErrUnsupported) {
+		// The driver has no means to perform the operation, which is what the
+		// unimplemented error of a polyfill says. ENOSYS lands here too and is
+		// answered as ENOTSUP, because the kernel takes ENOSYS to mean that
+		// the whole volume lacks the operation and stops asking.
+		return syscall.ENOTSUP
+	}
 	if errno, ok := errors.AsType[syscall.Errno](err); ok {
 		return errno
 	}
@@ -489,6 +738,11 @@ func fuseErrno(err error) syscall.Errno {
 func fuseAttrFromFileInfo(fi fs.FileInfo, attr *fuse.Attr) {
 	attr.Size = clampToUint64(fi.Size())
 	attr.Mode = fuseMode(fi.Mode())
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		attr.Owner = fuse.Owner{Uid: st.Uid, Gid: st.Gid}
+	} else {
+		attr.Owner = processOwner
+	}
 	mt := fi.ModTime()
 	attr.SetTimes(&mt, &mt, &mt)
 	if fi.IsDir() {
@@ -511,10 +765,11 @@ func fuseMode(m fs.FileMode) uint32 {
 		mode |= syscall.S_IFIFO
 	case m&fs.ModeSocket != 0:
 		mode |= syscall.S_IFSOCK
+	case m&fs.ModeCharDevice != 0:
+		// Before ModeDevice, which a character device carries as well.
+		mode |= syscall.S_IFCHR
 	case m&fs.ModeDevice != 0:
 		mode |= syscall.S_IFBLK
-	case m&fs.ModeCharDevice != 0:
-		mode |= syscall.S_IFCHR
 	default:
 		mode |= syscall.S_IFREG
 	}
@@ -528,4 +783,21 @@ func fuseMode(m fs.FileMode) uint32 {
 		mode |= syscall.S_ISVTX
 	}
 	return mode
+}
+
+// fileModeFromPOSIX converts the permission, setuid, setgid and sticky bits of
+// a POSIX mode to an [fs.FileMode]. The file type bits are dropped: the call
+// the mode comes with says what is created.
+func fileModeFromPOSIX(mode uint32) fs.FileMode {
+	m := fs.FileMode(mode & 0o777)
+	if mode&syscall.S_ISUID != 0 {
+		m |= fs.ModeSetuid
+	}
+	if mode&syscall.S_ISGID != 0 {
+		m |= fs.ModeSetgid
+	}
+	if mode&syscall.S_ISVTX != 0 {
+		m |= fs.ModeSticky
+	}
+	return m
 }

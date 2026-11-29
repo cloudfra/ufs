@@ -192,12 +192,12 @@ func mountedNames(mountDir string) (string, error) {
 //
 //   - A name that is not there yet is written in the mounted directory, which is
 //     what mounting a remote file system is for.
-//   - A name that is already there is rewritten through the driver, because the same
-//     write in the mounted directory cannot do it. For an existing name the kernel
-//     carries the truncate itself, as a SETATTR the FUSE adapter does not answer (see
-//     the list at the top of fuse_linux.go), so the adapter is only ever asked for a
-//     write-open that keeps what is there — which a driver that uploads whole files
-//     cannot carry out (github.com/cloudfra/ufs/issues/218).
+//   - A name that is already there is rewritten through the driver, which is the
+//     direction that reaches the mount only by its attribute timeout. (The mount
+//     asks the kernel for atomic O_TRUNC, so a rewrite with O_TRUNC in the mounted
+//     directory replaces the file too; TestMountOverwrite covers that side. A
+//     write-open that keeps what is there is still one a driver that uploads whole
+//     files cannot carry out, github.com/cloudfra/ufs/issues/218.)
 func TestMountGrpcWriteReadOverwrite(t *testing.T) {
 	t.Parallel()
 	requireFUSE(t)

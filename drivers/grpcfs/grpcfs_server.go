@@ -17,12 +17,12 @@ package grpcfs
 import (
 	"sync"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/drivers/wrappers/syncfs"
 	"github.com/cloudfra/ufs/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 var _ proto.FSServer = (*Server)(nil)
@@ -67,10 +67,11 @@ var errShutdown = status.Error(codes.Unavailable, "grpcfs: server is shut down")
 // The handlers are in the files beside this one, one file per group of like rpcs —
 // the lookups in grpcfs_server_meta.go, the listing in grpcfs_server_list.go, the
 // reads in grpcfs_server_read.go, the upload in grpcfs_server_write.go, the tree
-// changes in grpcfs_server_mutation.go, the optional interfaces in
-// grpcfs_server_optional.go and the change stream in grpcfs_server_watch.go — with the mappings between the wire types
-// and io/fs in fileinfo.go, deviceinfo.go and errors.go, which the client driver in
-// this package shares with these handlers. So a change to one rpc moves one file,
+// changes in grpcfs_server_mutation.go and the change stream in
+// grpcfs_server_watch.go — and one file per optional interface, named after its
+// rpc (grpcfs_server_chmod.go, grpcfs_server_rename.go, ...), with the mappings
+// between the wire types and io/fs in fileinfo.go, deviceinfo.go and errors.go,
+// which the client driver in this package shares with these handlers. So a change to one rpc moves one file,
 // which is the point: two PRs touching two rpcs do not touch the same file.
 type Server struct {
 	inner types.WriteFS
@@ -110,4 +111,16 @@ func NewServer(inner types.WriteFS) *Server {
 func (s *Server) Shutdown() {
 	s.quitOnce.Do(func() { close(s.quit) })
 	s.life.Shutdown()
+}
+
+// empty runs op as one admitted rpc whose answer is only an error.
+func (s *Server) empty(op func() error) (*emptypb.Empty, error) {
+	if !s.life.Enter() {
+		return nil, errShutdown
+	}
+	defer s.life.Exit()
+	if err := op(); err != nil {
+		return nil, toStatus(err)
+	}
+	return &emptypb.Empty{}, nil
 }

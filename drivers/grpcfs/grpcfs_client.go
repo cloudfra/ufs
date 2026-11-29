@@ -25,6 +25,7 @@ import (
 
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/proto"
 	"google.golang.org/grpc"
@@ -32,10 +33,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// types.FS and the optional interfaces in grpcfs_client_optional.go are what
-// this file system answers, each method one rpc of the service (OpenFile is
-// built from Open and Create).
-var _ types.WriteFS = (*grpcFS)(nil)
+// types.FS and the optional interfaces in the grpcfs_client_<method>.go files
+// beside this one are what this file system answers, each method one rpc of
+// the service (OpenFile is built from Open and Create).
+var _ types.FS = (*grpcFS)(nil)
 
 const (
 	// grpcScheme is the scheme of a file system reached through the FS service
@@ -214,5 +215,20 @@ func (fsys *grpcFS) Close() error {
 // what the server holds for every client of it, which is why the decision is
 // left to the process that runs the server.
 func (fsys *grpcFS) Release() error {
+	return nil
+}
+
+// pathCall validates name, refuses a closed file system, and runs one rpc
+// whose error is reported as a *fs.PathError for name.
+func (fsys *grpcFS) pathCall(op string, name string, call func() error) error {
+	if err := fsys.closedErr(op, name); err != nil {
+		return err
+	}
+	if err := pathutil.Validate(op, name); err != nil {
+		return err
+	}
+	if err := call(); err != nil {
+		return pathError(op, name, err)
+	}
 	return nil
 }

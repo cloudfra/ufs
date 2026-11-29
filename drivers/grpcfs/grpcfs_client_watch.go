@@ -29,6 +29,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+var _ types.Watcher = (*grpcFS)(nil)
+
 // Watch reports the changes below the directory name through hook, over one
 // Watch stream. It returns once the server says the watch is in place, so a
 // change made after Watch returns is reported, and a name the served file

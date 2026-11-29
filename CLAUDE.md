@@ -129,6 +129,13 @@ package, because a decorator must be able to record itself without importing
 written without that prefix is a mount point inside the FS, so the prefixed
 names stay with the base URI and are not usable as a mount point.
 
+nestFS passes the optional interfaces (Chmod, Chown, Lchown, Chtimes,
+Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile) through to the file
+system holding the name via `drivers/polyfills`, so a native method below a
+mount stays reachable; one the file system lacks comes back wrapping
+`errors.ErrUnsupported`. It copies across two mounts by streaming and
+refuses a hard link across two as unsupported.
+
 The fstab `ro` option and the implicit read-only null root both map to the
 `readOnly` option, so they need `drivers/decorators/readonlyfs` imported.
 
@@ -137,6 +144,12 @@ The fstab `ro` option and the implicit read-only null root both map to the
 | readOnly  | drivers/decorators/readonlyfs  | readonlyfs.Options (bare bool or `enabled:`)            | Returns fs.ErrPermission for all write ops; also readonlyfs.New(inner)                           |
 | fault     | drivers/decorators/faultfs     | faultfs.Options                                         | Injects configurable latency and random errors                                                   |
 | telemetry | drivers/decorators/telemetryfs | telemetryfs.Options (bare bool or `traces:`/`metrics:`) | Reports an OpenTelemetry span and a duration histogram per FS operation via the global providers |
+
+The decorators pass the optional interfaces (Chmod, Chown, Lchown, Chtimes,
+Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile) through to the file
+system they wrap via `drivers/polyfills`, and readOnlyFS refuses every one
+that writes with `fs.ErrPermission`. A decorator claims `Watch` only when the
+file system it wraps watches (a separate `watch…FS` type).
 
 ### Host mount (`host` subpackage)
 
@@ -162,10 +175,17 @@ Writes are enabled when the mounted FS is a `types.WriteFS` (not `ufs.FS`, so
 drivers without a native Rename stay writable). Renames go through
 `ops.Rename`: FUSE replaces an existing destination as rename(2) does (moving
 it aside first, not atomic) unless RENAME_NOREPLACE is set, and FUSE nodes take
-their path from the inode tree so they follow renames. ProjFS forwards
-PRE_RENAME within the root to the backing FS and still denies deletes.
-ProjFS sends no notifications for the provider process's own I/O, so tests
-delete and rename through a mount with `hostRemove`/`hostRename`, which run
+their path from the inode tree so they follow renames. A writable ProjFS
+mount applies PRE_RENAME and PRE_DELETE to the backing FS first (its error
+denies the host operation), creates files and directories on
+NEW_FILE_CREATED / FILE_OVERWRITTEN and copies a file's host content back on
+FILE_HANDLE_CLOSED_FILE_MODIFIED; a read-only one denies deletes, renames
+and FILE_PRE_CONVERT_TO_FULL (writes to projected files), but cannot stop a
+new file or directory from being created on the host alone. Hard links are
+refused, and symlinks are projected as their targets. ProjFS sends no
+notifications for the provider process's own I/O, so tests delete, rename,
+write and mkdir through a mount with `hostRemove`/`hostRename`/
+`hostWriteFile`/`hostMkdir`, which run
 the operation in a child process on Windows (in-process elsewhere: a fork on
 Linux briefly holds the parent's open files and makes FUSE unmounts EBUSY). ProjFS asks for file data by the name a
 placeholder had when created, so file placeholders carry an ID (ContentID)
@@ -180,6 +200,7 @@ elsewhere they skip.
 | host_other.go            | Stub returning "not implemented" on non-Linux/Windows platforms           |
 | fuse_linux.go            | FUSE adapter — bridges types.ReadFS / ufs.FS to go-fuse InodeEmbedder     |
 | mount_windows.go         | ProjFS mount server                                                       |
+| projfs.go                | Portable ProjFS logic: placeholder IDs, write-back; tested on every OS    |
 | projfs_windows.go        | ProjFS syscall bindings                                                   |
 | projfs_errors_windows.go | projfsError: ProjFS HRESULTs as errors with a likely cause and resolution |
 | math.go                  | Integer clamping helpers for FUSE/ProjFS conversions                      |

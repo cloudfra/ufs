@@ -77,3 +77,19 @@ func fromProtoFile(file *proto.File) types.FileInfo {
 		fromProtoTime(file.GetModTime()),
 	)
 }
+
+// fromTimestamp converts a wire time, an unset one being the zero time.
+func fromTimestamp(ts *timestamppb.Timestamp) time.Time {
+	if ts == nil {
+		return time.Time{}
+	}
+	return ts.AsTime()
+}
+
+// toTimestamp converts a time for the wire, the zero time being unset.
+func toTimestamp(t time.Time) *timestamppb.Timestamp {
+	if t.IsZero() {
+		return nil
+	}
+	return timestamppb.New(t)
+}

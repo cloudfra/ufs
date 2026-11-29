@@ -20,11 +20,16 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"sync/atomic"
 	"testing"
 
+	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/core"
 	"github.com/cloudfra/ufs/drivers/grpcfs"
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	ufsdriversTesting "github.com/cloudfra/ufs/drivers/testing"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/proto"
@@ -308,4 +313,60 @@ func TestUploadCloseReportsABrokenUpload(t *testing.T) {
 	if info, statErr := fsys.Stat(name); statErr == nil {
 		t.Errorf("Stat(%q) after a broken upload = %v, want no file: the server writes only once the whole stream is in", name, info.Name())
 	}
+}
+
+// clientOver returns a client of a server standing on inner.
+func clientOver(tb testing.TB, inner types.WriteFS) ufs.FS {
+	tb.Helper()
+	fsys, err := grpcfs.NewWithClient(tb.Context(), serve(tb, inner), servedClientURI())
+	if err != nil {
+		tb.Fatalf("NewWithClient: %v", err)
+	}
+	tb.Cleanup(func() { mustClose(tb, fsys) })
+	return fsys.(ufs.FS)
+}
+
+// localServed returns a localFS on a temporary directory, which carries the
+// optional interfaces memFS does not (Chmod, Link), so the rpcs reach a native
+// method rather than an emulation.
+func localServed(tb testing.TB) types.WriteFS {
+	tb.Helper()
+	// localFS itself rather than ufs.New, whose nestFS passes on only some of
+	// the optional interfaces, so the rpcs reach localFS's own methods.
+	fsys, err := core.MakeLocalFS((&url.URL{Scheme: "file", Path: filepath.ToSlash(tb.TempDir())}).String()) //nolint:staticcheck // see above
+	if err != nil {
+		tb.Fatalf("MakeLocalFS: %v", err)
+	}
+	tb.Cleanup(func() { mustClose(tb, fsys) })
+	return fsys
+}
+
+func mustWrite(tb testing.TB, fsys types.WriteFS, name, content string) {
+	tb.Helper()
+	if err := polyfills.WriteFile(fsys, name, []byte(content), 0o644); err != nil {
+		tb.Fatalf("WriteFile(%q): %v", name, err)
+	}
+}
+
+func mustRead(tb testing.TB, fsys types.ReadFS, name string) string {
+	tb.Helper()
+	data, err := fsys.ReadFile(name)
+	if err != nil {
+		tb.Fatalf("ReadFile(%q): %v", name, err)
+	}
+	return string(data)
+}
+
+// noContentClient fails every rpc that would carry file content, so a test
+// can show that an operation moved none over the wire.
+type noContentClient struct {
+	proto.FSClient
+}
+
+func (noContentClient) ReadFile(context.Context, *proto.ReadFileRequest, ...grpc.CallOption) (proto.FS_ReadFileClient, error) {
+	return nil, errors.New("content was asked for over the wire")
+}
+
+func (noContentClient) WriteFile(context.Context, ...grpc.CallOption) (proto.FS_WriteFileClient, error) {
+	return nil, errors.New("content was sent over the wire")
 }

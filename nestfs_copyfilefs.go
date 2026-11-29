@@ -34,7 +34,7 @@ var _ types.CopyFileFS = (*nestFS)(nil)
 // file system's copy, so a native one (a server-side copy, a reflink) keeps
 // its efficiency. Across two the content is streamed from one to the other
 // through this nest, after checking that dstPath is not already there.
-func (fsys *nestFS) CopyFile(srcPath, dstPath string) error {
+func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 	const op = "copy"
 	for _, name := range []string{srcPath, dstPath} {
 		if err := fsys.validPath(op, name); err != nil {

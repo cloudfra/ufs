@@ -211,19 +211,19 @@ func (r *recordingFS) Chmod(name string, mode fs.FileMode) error {
 	return r.record("chmod %s %o", name, mode)
 }
 
-func (r *recordingFS) Chown(name string, uid, gid int) error {
+func (r *recordingFS) Chown(name string, uid int, gid int) error {
 	return r.record("chown %s %d %d", name, uid, gid)
 }
 
-func (r *recordingFS) Lchown(name string, uid, gid int) error {
+func (r *recordingFS) Lchown(name string, uid int, gid int) error {
 	return r.record("lchown %s %d %d", name, uid, gid)
 }
 
-func (r *recordingFS) Symlink(oldname, newname string) error {
+func (r *recordingFS) Symlink(oldname string, newname string) error {
 	return r.record("symlink %s %s", oldname, newname)
 }
 
-func (r *recordingFS) Link(oldname, newname string) error {
+func (r *recordingFS) Link(oldname string, newname string) error {
 	return r.record("link %s %s", oldname, newname)
 }
 
@@ -231,7 +231,7 @@ func (r *recordingFS) Mkdir(name string, perm fs.FileMode) error {
 	return r.record("mkdir %s %o", name, perm)
 }
 
-func (r *recordingFS) CopyFile(src, dst string) error {
+func (r *recordingFS) CopyFile(src string, dst string) error {
 	return r.record("copy %s %s", src, dst)
 }
 

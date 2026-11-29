@@ -32,7 +32,7 @@ var _ types.LinkFS = (*nestFS)(nil)
 // Link is [types.LinkFS]. Both names must be in one mounted file system, as
 // hard links cannot span two: across mounts it reports an *os.LinkError
 // wrapping [errors.ErrUnsupported], as link(2) reports EXDEV.
-func (fsys *nestFS) Link(oldname, newname string) error {
+func (fsys *nestFS) Link(oldname string, newname string) error {
 	const op = "link"
 	if err := pathutil.ValidateNamePair(op, oldname, newname); err != nil {
 		return err

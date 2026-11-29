@@ -723,7 +723,7 @@ func isArchiveMountPath(mountPath string) bool {
 // nest's Close, and puts the nest's path back into a *fs.PathError it returns.
 // It is the shape of every pass-through of an optional interface that acts on
 // one name.
-func (fsys *nestFS) onLeaf(op, name string, call func(leaf types.WriteFS, subName string) error) error {
+func (fsys *nestFS) onLeaf(op string, name string, call func(leaf types.WriteFS, subName string) error) error {
 	if err := fsys.validPath(op, name); err != nil {
 		return err
 	}

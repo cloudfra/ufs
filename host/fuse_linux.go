@@ -382,7 +382,7 @@ func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fus
 // Symlink creates name as a symbolic link to target with polyfills.Symlink.
 // The target is stored as the kernel passes it, unresolved, which is how
 // symlink(2) keeps it. A driver without [types.SymlinkFS] is ENOTSUP.
-func (n *fuseNode) Symlink(ctx context.Context, target, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
+func (n *fuseNode) Symlink(ctx context.Context, target string, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
 	if !n.writable() {
 		return nil, syscall.EROFS
 	}

@@ -81,14 +81,14 @@ func (r *rawFS) open(node uint64, flags uint32) (uint64, fuse.Status) {
 	return out.Fh, status
 }
 
-func (r *rawFS) create(name string, flags, mode uint32) (fuse.CreateOut, fuse.Status) {
+func (r *rawFS) create(name string, flags uint32, mode uint32) (fuse.CreateOut, fuse.Status) {
 	var out fuse.CreateOut
 	in := &fuse.CreateIn{InHeader: header(rootNodeID), Flags: flags, Mode: mode}
 	status := r.raw.Create(r.t.Context().Done(), in, name, &out)
 	return out, status
 }
 
-func (r *rawFS) write(node, fh uint64, data string, off uint64) {
+func (r *rawFS) write(node uint64, fh uint64, data string, off uint64) {
 	r.t.Helper()
 	in := &fuse.WriteIn{InHeader: header(node), Fh: fh, Offset: off, Size: clampToUint32(len(data))}
 	if n, status := r.raw.Write(r.t.Context().Done(), in, []byte(data)); !status.Ok() || int(n) != len(data) {
@@ -96,7 +96,7 @@ func (r *rawFS) write(node, fh uint64, data string, off uint64) {
 	}
 }
 
-func (r *rawFS) release(node, fh uint64) {
+func (r *rawFS) release(node uint64, fh uint64) {
 	r.raw.Release(r.t.Context().Done(), &fuse.ReleaseIn{InHeader: header(node), Fh: fh})
 }
 
@@ -106,7 +106,7 @@ func (r *rawFS) setattr(in fuse.SetAttrInCommon) (fuse.AttrOut, fuse.Status) {
 	return out, status
 }
 
-func (r *rawFS) fsync(node, fh uint64) fuse.Status {
+func (r *rawFS) fsync(node uint64, fh uint64) fuse.Status {
 	return r.raw.Fsync(r.t.Context().Done(), &fuse.FsyncIn{InHeader: header(node), Fh: fh})
 }
 
@@ -144,7 +144,7 @@ func (f *hostDirFS) host(name string) string {
 	return filepath.Join(f.dir, filepath.FromSlash(name))
 }
 
-func (f *hostDirFS) Chtimes(name string, atime, mtime time.Time) error {
+func (f *hostDirFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
 	return polyfills.Chtimes(f.FS, name, atime, mtime)
 }
 
@@ -152,21 +152,21 @@ func (f *hostDirFS) Chmod(name string, mode fs.FileMode) error {
 	return os.Chmod(f.host(name), mode)
 }
 
-func (f *hostDirFS) Chown(name string, uid, gid int) error {
+func (f *hostDirFS) Chown(name string, uid int, gid int) error {
 	f.chowns = append(f.chowns, fmt.Sprintf("chown %s %d %d", name, uid, gid))
 	return nil
 }
 
-func (f *hostDirFS) Lchown(name string, uid, gid int) error {
+func (f *hostDirFS) Lchown(name string, uid int, gid int) error {
 	f.chowns = append(f.chowns, fmt.Sprintf("lchown %s %d %d", name, uid, gid))
 	return nil
 }
 
-func (f *hostDirFS) Symlink(oldname, newname string) error {
+func (f *hostDirFS) Symlink(oldname string, newname string) error {
 	return os.Symlink(oldname, f.host(newname))
 }
 
-func (f *hostDirFS) Link(oldname, newname string) error {
+func (f *hostDirFS) Link(oldname string, newname string) error {
 	return os.Link(f.host(oldname), f.host(newname))
 }
 

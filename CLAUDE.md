@@ -138,6 +138,12 @@ The fstab `ro` option and the implicit read-only null root both map to the
 | fault     | drivers/decorators/faultfs     | faultfs.Options                                         | Injects configurable latency and random errors                                                   |
 | telemetry | drivers/decorators/telemetryfs | telemetryfs.Options (bare bool or `traces:`/`metrics:`) | Reports an OpenTelemetry span and a duration histogram per FS operation via the global providers |
 
+The decorators pass the optional interfaces (Chmod, Chown, Lchown, Chtimes,
+Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile) through to the file
+system they wrap via `drivers/polyfills`, and readOnlyFS refuses every one
+that writes with `fs.ErrPermission`. A decorator claims `Watch` only when the
+file system it wraps watches (a separate `watch…FS` type).
+
 ### Host mount (`host` subpackage)
 
 ```go

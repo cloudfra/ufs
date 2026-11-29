@@ -779,3 +779,64 @@ func TestTelemetryForwardsWatch(t *testing.T) {
 		t.Errorf("%T is a types.Watcher, want none when the inner file system is not", plain)
 	}
 }
+
+// TestTelemetryReportsOptionalOperations checks that each optional method
+// beyond those above is reported once under its own name, with its paths, and
+// as an error when the call fails: memFS has no Chmod, Chown, Lchown, Symlink
+// or Link, so those come back refused and must be reported that way.
+func TestTelemetryReportsOptionalOperations(t *testing.T) {
+	t.Parallel()
+	r := newRecorder()
+	inner := core.MakeMemFS(memFSName)
+	fsys := r.wrap(t.Context(), t, inner, both)
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	type step struct {
+		op, path, newPath string
+		call              func() error
+	}
+	steps := []step{
+		{"mkdir.single", "d", "", func() error { return fsys.(types.MkdirFS).Mkdir("d", 0o755) }},
+		{"writefile", "d/a.txt", "", func() error { return fsys.(types.WriteFileFS).WriteFile("d/a.txt", []byte("a"), 0o644) }},
+		{"copy", "d/a.txt", "d/b.txt", func() error { return fsys.(types.CopyFileFS).CopyFile("d/a.txt", "d/b.txt") }},
+		{"chmod", "d/a.txt", "", func() error { return fsys.(types.ChmodFS).Chmod("d/a.txt", 0o600) }},
+		{"chown", "d/a.txt", "", func() error { return fsys.(types.ChownFS).Chown("d/a.txt", 0, 0) }},
+		{"lchown", "d/a.txt", "", func() error { return fsys.(types.LchownFS).Lchown("d/a.txt", 0, 0) }},
+		{"symlink", "d/l", "", func() error { return fsys.(types.SymlinkFS).Symlink("a.txt", "d/l") }},
+		{"link", "d/a.txt", "d/h", func() error { return fsys.(types.LinkFS).Link("d/a.txt", "d/h") }},
+	}
+	errs := make([]error, len(steps))
+	for i, s := range steps {
+		errs[i] = s.call()
+	}
+	for i, s := range steps[:3] {
+		if errs[i] != nil {
+			t.Errorf("%s = %v, want nil over memFS", s.op, errs[i])
+		}
+	}
+
+	spans := r.spans.Ended()
+	if len(spans) != len(steps) {
+		t.Fatalf("got %d spans, want %d", len(spans), len(steps))
+	}
+	for i, span := range spans {
+		s := steps[i]
+		if got, want := span.Name(), "ufs."+s.op; got != want {
+			t.Errorf("span %d name = %q, want %q", i, got, want)
+		}
+		attrs := attribute.NewSet(span.Attributes()...)
+		if got, _ := attrs.Value(pathKey); got.AsString() != s.path {
+			t.Errorf("span %s %s = %q, want %q", s.op, pathKey, got.AsString(), s.path)
+		}
+		if got, _ := attrs.Value(newPathKey); got.AsString() != s.newPath {
+			t.Errorf("span %s %s = %q, want %q", s.op, newPathKey, got.AsString(), s.newPath)
+		}
+		wantCode := codes.Unset
+		if errs[i] != nil {
+			wantCode = codes.Error
+		}
+		if got := span.Status().Code; got != wantCode {
+			t.Errorf("span %s status = %v, want %v (err %v)", s.op, got, wantCode, errs[i])
+		}
+	}
+}

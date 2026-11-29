@@ -140,12 +140,16 @@ func newFaultFS(inner types.WriteFS, cfg Options) (types.WriteFS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot create faultFS, %w", err)
 	}
-	return &faultFS{
+	fsys := &faultFS{
 		inner:     inner,
 		cfg:       cfg,
 		errorRate: cfg.clampedErrorRate(),
 		rng:       rng,
-	}, nil
+	}
+	if w, ok := inner.(types.Watcher); ok {
+		return &watchFaultFS{faultFS: fsys, watcher: w}, nil
+	}
+	return fsys, nil
 }
 
 func (fsys *faultFS) maybeInjectFault(op, name string) error {

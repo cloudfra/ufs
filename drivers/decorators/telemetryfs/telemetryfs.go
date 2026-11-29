@@ -176,6 +176,14 @@ const (
 	opRemoveAll
 	opRename
 	opChtimes
+	opChmod
+	opChown
+	opLchown
+	opSymlink
+	opLink
+	opMkdir
+	opCopyFile
+	opWriteFile
 	numOperations
 )
 
@@ -197,6 +205,16 @@ var operationNames = [numOperations]string{
 	opRemoveAll: "removeall",
 	opRename:    "rename",
 	opChtimes:   "chtimes",
+	opChmod:     "chmod",
+	opChown:     "chown",
+	opLchown:    "lchown",
+	opSymlink:   "symlink",
+	opLink:      "link",
+	// "mkdir" is MkdirAll's, after the op its path errors carry, so the
+	// single-level Mkdir is told apart by its own name.
+	opMkdir:     "mkdir.single",
+	opCopyFile:  "copy",
+	opWriteFile: "writefile",
 }
 
 // errorClass groups errors into the few values reported as error.type.

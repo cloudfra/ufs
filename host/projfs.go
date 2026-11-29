@@ -66,7 +66,7 @@ func (f *placeholderFiles) path(id uint64) (string, bool) {
 }
 
 // rename moves the placeholders at or below oldPath to newPath.
-func (f *placeholderFiles) rename(oldPath, newPath string) {
+func (f *placeholderFiles) rename(oldPath string, newPath string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for id, p := range f.paths {
@@ -90,7 +90,7 @@ func (f *placeholderFiles) remove(name string) {
 
 // cutTree reports whether p is root or below it, and returns what follows root
 // in p: "" for root itself and "/rest" below it.
-func cutTree(p, root string) (string, bool) {
+func cutTree(p string, root string) (string, bool) {
 	if p == root {
 		return "", true
 	}

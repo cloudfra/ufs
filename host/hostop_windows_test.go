@@ -87,7 +87,7 @@ func hostRemove(ctx context.Context, name string) error {
 
 // hostWriteFile writes content to name, creating or truncating it, from a
 // separate process; see hostOp.
-func hostWriteFile(ctx context.Context, name, content string) error {
+func hostWriteFile(ctx context.Context, name string, content string) error {
 	return hostOp(ctx, "write", name, content)
 }
 

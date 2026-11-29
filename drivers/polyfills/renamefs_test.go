@@ -349,7 +349,7 @@ func TestRename(t *testing.T) {
 			newPath:   "moved.txt",
 			wantFiles: seedContents(),
 			wantDirs:  []string{"dir", "dir/sub"},
-			wantErr:   `does not support "copyfile"`,
+			wantErr:   `does not support "copy"`,
 		},
 		{
 			name:      "a directory with no directory call is refused",

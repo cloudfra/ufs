@@ -57,7 +57,7 @@ type localFS struct {
 }
 
 func (fsys *localFS) Open(name string) (fs.File, error) {
-	if err := validLocalPath("open", name); err != nil {
+	if err := validLocalPath(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	f, err := fsys.osFS.Open(name)

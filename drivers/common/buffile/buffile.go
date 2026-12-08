@@ -98,7 +98,7 @@ func (f *File) Closed() bool {
 
 // checkClosedLocked returns the error a closed handle gives for op, or nil
 // while the handle is open. f.mu must be held.
-func (f *File) checkClosedLocked(op string) error {
+func (f *File) checkClosedLocked(op types.OpType) error {
 	if !f.closed {
 		return nil
 	}
@@ -117,7 +117,7 @@ func (f *File) Stat() (fs.FileInfo, error) {
 // once the offset reaches the end of the content.
 func (f *File) Read(p []byte) (int, error) {
 	f.mu.Lock()
-	if err := f.checkClosedLocked("read"); err != nil {
+	if err := f.checkClosedLocked(types.OpRead); err != nil {
 		f.mu.Unlock()
 		return 0, err
 	}
@@ -135,13 +135,13 @@ func (f *File) Read(p []byte) (int, error) {
 // returns [io.EOF] alongside the final bytes of the content.
 func (f *File) ReadAt(p []byte, off int64) (int, error) {
 	f.mu.Lock()
-	if err := f.checkClosedLocked("read"); err != nil {
+	if err := f.checkClosedLocked(types.OpRead); err != nil {
 		f.mu.Unlock()
 		return 0, err
 	}
 	if off < 0 {
 		f.mu.Unlock()
-		return 0, ufserrors.NewPathError("readat", f.path, fmt.Errorf("offset %d is negative: %w", off, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpReadAt, f.path, fmt.Errorf("offset %d is negative: %w", off, fs.ErrInvalid))
 	}
 	if off >= int64(f.content.Len()) {
 		f.mu.Unlock()
@@ -170,11 +170,11 @@ func (f *File) Seek(offset int64, whence int) (int64, error) {
 		newOffset = int64(f.content.Len()) + offset
 	default:
 		f.mu.Unlock()
-		return 0, ufserrors.NewPathError("seek", f.path, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.path, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
 	}
 	if newOffset < 0 {
 		f.mu.Unlock()
-		return 0, ufserrors.NewPathError("seek", f.path, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, newOffset, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.path, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, newOffset, fs.ErrInvalid))
 	}
 	f.offset = newOffset
 	f.mu.Unlock()
@@ -186,7 +186,7 @@ func (f *File) Seek(offset int64, whence int) (int64, error) {
 // marks the file dirty. It never touches the backing store.
 func (f *File) Write(p []byte) (int, error) {
 	f.mu.Lock()
-	if err := f.checkClosedLocked("write"); err != nil {
+	if err := f.checkClosedLocked(types.OpWrite); err != nil {
 		f.mu.Unlock()
 		return 0, err
 	}
@@ -206,7 +206,7 @@ func (f *File) Write(p []byte) (int, error) {
 // conversion.
 func (f *File) WriteString(s string) (int, error) {
 	f.mu.Lock()
-	if err := f.checkClosedLocked("write"); err != nil {
+	if err := f.checkClosedLocked(types.OpWrite); err != nil {
 		f.mu.Unlock()
 		return 0, err
 	}

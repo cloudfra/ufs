@@ -16,8 +16,12 @@ package core
 
 // Remove is the [types.RemoveFS] half of [types.WriteFS].
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *localFS) Remove(name string) error {
-	if err := validLocalPath("remove", name); err != nil {
+	if err := validLocalPath(types.OpRemove, name); err != nil {
 		return err
 	}
 	return fsys.osFS.Remove(name)

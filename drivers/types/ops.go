@@ -16,6 +16,8 @@ package types
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 // OpType names the operation a file-system error is about. It is the vocabulary
@@ -24,8 +26,10 @@ import (
 // retyping a literal. The spelling of each value is part of that interface's
 // contract: it is fixed once published, and is named after the operation
 // rather than the Go method when the two differ. [fs.PathError] declares Op as
-// a plain string, so a constant is converted where it fills the field.
-type OpType string
+// a plain string, so a constant is converted where it fills the field. The
+// type itself belongs to the error helpers that take it, and is reached
+// through them.
+type OpType = ufserrors.OpType
 
 const (
 	// OpOpen names Open. The OpenFile polyfill reports its path errors here

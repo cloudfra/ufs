@@ -69,8 +69,8 @@ func TestBatchCreateFallbackError(t *testing.T) {
 		types.BatchFile{Name: "dir", Data: []byte("dir")},
 	)
 	var pathErr *fs.PathError
-	if !errors.As(err, &pathErr) || pathErr.Op != batchCreateOp || pathErr.Path != "dir" {
-		t.Fatalf("BatchCreate() = %#v, want an *fs.PathError for %s of dir", err, batchCreateOp)
+	if !errors.As(err, &pathErr) || types.OpType(pathErr.Op) != types.OpBatchCreate || pathErr.Path != "dir" {
+		t.Fatalf("BatchCreate() = %#v, want an *fs.PathError for %s of dir", err, types.OpBatchCreate)
 	}
 	var inner *fs.PathError
 	if errors.As(pathErr.Err, &inner) {
@@ -92,8 +92,8 @@ func TestBatchCreateFallbackDuplicateName(t *testing.T) {
 		types.BatchFile{Name: "a.txt", Data: []byte("again")},
 	)
 	var pathErr *fs.PathError
-	if !errors.As(err, &pathErr) || pathErr.Op != batchCreateOp || pathErr.Path != "a.txt" {
-		t.Fatalf("BatchCreate() = %#v, want an *fs.PathError for %s of a.txt", err, batchCreateOp)
+	if !errors.As(err, &pathErr) || types.OpType(pathErr.Op) != types.OpBatchCreate || pathErr.Path != "a.txt" {
+		t.Fatalf("BatchCreate() = %#v, want an *fs.PathError for %s of a.txt", err, types.OpBatchCreate)
 	}
 	if !errors.Is(err, fs.ErrInvalid) {
 		t.Errorf("BatchCreate() = %v, want it to wrap %v", err, fs.ErrInvalid)

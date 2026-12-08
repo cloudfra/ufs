@@ -25,8 +25,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const batchCreateOp = "batchcreate"
-
 // BatchCreate writes every file in files, replacing any that already exist, and
 // does nothing for an empty batch. Every name is checked with
 // [types.ValidateBatchFiles] before the first write, so a bad or repeated name
@@ -48,7 +46,7 @@ func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 	if cFS, ok := fsys.(types.BatchCreateFS); ok {
 		return cFS.BatchCreate(files)
 	}
-	if err := types.ValidateBatchFiles(batchCreateOp, files); err != nil {
+	if err := types.ValidateBatchFiles(types.OpBatchCreate, files); err != nil {
 		return err
 	}
 	if cFS, ok := fsys.(types.OpenFileFS); ok {
@@ -57,7 +55,7 @@ func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 	if cFS, ok := fsys.(types.CreateFileFS); ok {
 		return batchCreateFromCreateFileFS(cFS, files)
 	}
-	return ufserrors.NewUnimplemented(fsys, batchCreateOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpBatchCreate)
 }
 
 // batchCreateFromCreateFileFS writes the batch one file at a time with Create,

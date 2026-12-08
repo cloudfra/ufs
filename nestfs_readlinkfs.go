@@ -19,11 +19,12 @@ package ufs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *nestFS) ReadLink(name string) (string, error) {
-	if err := fsys.validPath("readlink", name); err != nil {
+	if err := fsys.validPath(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 
@@ -38,12 +39,12 @@ func (fsys *nestFS) ReadLink(name string) (string, error) {
 		mountFS.mu.RLock()
 		if mountFS.closed.Load() {
 			mountFS.mu.RUnlock()
-			return "", ufserrors.NewPathError("readlink", name, fs.ErrClosed)
+			return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrClosed)
 		}
 		target, err := cFsys.ReadLink(subName)
 		mountFS.mu.RUnlock()
 		return target, rewritePathError(err, name, subName)
 	}
 
-	return "", ufserrors.NewPathError("readlink", name, fs.ErrInvalid)
+	return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrInvalid)
 }

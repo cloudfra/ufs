@@ -25,6 +25,7 @@ import (
 	"errors"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -124,6 +125,6 @@ func fromStatus(err error) error {
 // pathError reports a failed call in the shape the io/fs interfaces and the
 // conformance suite of drivers/testing ask for: an *fs.PathError naming the
 // operation and the path, wrapping the error the server answered with.
-func pathError(op, name string, err error) error {
+func pathError(op types.OpType, name string, err error) error {
 	return ufserrors.NewPathError(op, name, fromStatus(err))
 }

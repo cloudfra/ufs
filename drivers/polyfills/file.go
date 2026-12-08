@@ -78,7 +78,7 @@ func (f *polyfillFile) Write(p []byte) (int, error) {
 	if cf, ok := f.f.(io.Writer); ok {
 		return cf.Write(p)
 	}
-	return 0, ufserrors.NewPathError("write", f.errName(), fs.ErrPermission)
+	return 0, ufserrors.NewPathError(types.OpWrite, f.errName(), fs.ErrPermission)
 }
 
 func (f *polyfillFile) WriteString(s string) (int, error) {
@@ -91,7 +91,7 @@ func (f *polyfillFile) WriteString(s string) (int, error) {
 func (f *polyfillFile) Seek(offset int64, whence int) (int64, error) {
 	cf, ok := f.f.(io.Seeker)
 	if !ok {
-		return 0, ufserrors.NewPathError("seek", f.errName(), errors.ErrUnsupported)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.errName(), errors.ErrUnsupported)
 	}
 	f.mu.Lock()
 	pos, err := cf.Seek(offset, whence)
@@ -105,7 +105,7 @@ func (f *polyfillFile) ReadAt(p []byte, off int64) (int, error) {
 	}
 	cf, ok := f.f.(io.Seeker)
 	if !ok {
-		return 0, ufserrors.NewPathError("read", f.errName(), errors.ErrUnsupported)
+		return 0, ufserrors.NewPathError(types.OpRead, f.errName(), errors.ErrUnsupported)
 	}
 	f.mu.Lock()
 	n, err := seekReadAt(cf, f.f, p, off)

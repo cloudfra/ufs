@@ -33,7 +33,7 @@ var _ types.OpenFileFS = (*grpcFS)(nil)
 // keep the existing content (no O_TRUNC) is refused with an error wrapping
 // [errors.ErrUnsupported], because the service has no partial write.
 func (fsys *grpcFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
-	if err := fsys.closedErr("openfile", name); err != nil {
+	if err := fsys.closedErr(types.OpOpenFile, name); err != nil {
 		return nil, err
 	}
 	return polyfills.OpenFile(writeFSOnly{fsys}, name, flag, perm)

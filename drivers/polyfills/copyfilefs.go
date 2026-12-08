@@ -26,10 +26,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-// copyFileOp is the op a copy's path errors carry, the one every native
-// [types.CopyFileFS] and the shared conformance suite use.
-const copyFileOp = "copy"
-
 // CopyFile copies the file at srcPath to dstPath within one file system,
 // keeping the contract of [types.CopyFileFS].
 //
@@ -69,12 +65,12 @@ func copyFile(fsys fs.FS, srcPath string, dstPath string) (created bool, err err
 		return true, nil
 	}
 	for _, name := range [2]string{srcPath, dstPath} {
-		if err := pathutil.Validate(copyFileOp, name); err != nil {
+		if err := pathutil.Validate(types.OpCopy, name); err != nil {
 			return false, err
 		}
 		if pathutil.IsCwd(name) {
 			// The root, as [types.CopyFileFS] asks.
-			return false, ufserrors.NewPathError(copyFileOp, name, fs.ErrPermission)
+			return false, ufserrors.NewPathError(types.OpCopy, name, fs.ErrPermission)
 		}
 	}
 	// The write capability is probed before anything is read, so a file system
@@ -85,7 +81,7 @@ func copyFile(fsys fs.FS, srcPath string, dstPath string) (created bool, err err
 	case types.OpenFileFS:
 		return copyViaOpenFileFS(fsys, wFS, srcPath, dstPath)
 	}
-	return false, ufserrors.NewUnimplemented(fsys, copyFileOp)
+	return false, ufserrors.NewUnimplemented(fsys, types.OpCopy)
 }
 
 // copyViaCreateFileFS emulates the copy with a [types.CreateFileFS], the
@@ -95,7 +91,7 @@ func copyFile(fsys fs.FS, srcPath string, dstPath string) (created bool, err err
 // bits, so the source's mode is not carried over.
 func copyViaCreateFileFS(fsys fs.FS, wFS types.CreateFileFS, srcPath string, dstPath string) (created bool, err error) {
 	if _, err := fs.Stat(fsys, dstPath); err == nil {
-		return false, ufserrors.NewPathError(copyFileOp, dstPath, fs.ErrExist)
+		return false, ufserrors.NewPathError(types.OpCopy, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		// A destination that cannot be queried is not a free pass to overwrite
 		// it, so its failure is reported instead.
@@ -151,7 +147,7 @@ func openSource(fsys fs.FS, srcPath string) (fs.File, fs.FileInfo, error) {
 		return nil, nil, ufserrors.Join(err, src.Close())
 	}
 	if info.IsDir() {
-		notAFile := ufserrors.NewPathError(copyFileOp, srcPath, fmt.Errorf("%q is not a file", srcPath))
+		notAFile := ufserrors.NewPathError(types.OpCopy, srcPath, fmt.Errorf("%q is not a file", srcPath))
 		return nil, nil, ufserrors.Join(notAFile, src.Close())
 	}
 	return src, info, nil

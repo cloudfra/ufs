@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -29,25 +30,25 @@ import (
 // existing newPath, so newPath is checked first. A newPath that is oldPath
 // under another spelling, as on a case-insensitive disk, is allowed.
 func (fsys *localFS) Rename(oldPath, newPath string) error {
-	if err := validLocalPath("rename", oldPath); err != nil {
+	if err := validLocalPath(types.OpRename, oldPath); err != nil {
 		return err
 	}
-	if err := validLocalPath("rename", newPath); err != nil {
+	if err := validLocalPath(types.OpRename, newPath); err != nil {
 		return err
 	}
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	if newInfo, err := fsys.osFS.Lstat(newPath); err == nil {
 		oldInfo, err := fsys.osFS.Lstat(oldPath)
 		if err != nil {
-			return ufserrors.NewLinkError("rename", oldPath, newPath, err)
+			return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 		}
 		if oldPath == newPath || !os.SameFile(oldInfo, newInfo) {
-			return ufserrors.NewLinkError("rename", oldPath, newPath, fs.ErrExist)
+			return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fs.ErrExist)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return ufserrors.NewLinkError("rename", oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 	return fsys.osFS.Rename(oldPath, newPath)
 }

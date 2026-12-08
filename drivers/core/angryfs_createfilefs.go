@@ -23,8 +23,8 @@ import (
 )
 
 func (fsys *angryFS) Create(name string) (types.File, error) {
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
-	return nil, ufserrors.NewPathError("create", name, errAngry)
+	return nil, ufserrors.NewPathError(types.OpCreate, name, errAngry)
 }

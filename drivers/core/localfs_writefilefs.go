@@ -19,6 +19,7 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
@@ -26,10 +27,10 @@ import (
 // file name, as every other [types.WriteFileFS] here refuses it, rather than
 // reaching the OS, which reports it as a directory.
 func (fsys *localFS) WriteFile(name string, data []byte, mode fs.FileMode) error {
-	if err := validLocalPath("writefile", name); err != nil {
+	if err := validLocalPath(types.OpWriteFile, name); err != nil {
 		return err
 	}
-	if err := pathutil.ValidateFileName("writefile", name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	return fsys.osFS.WriteFile(name, data, mode)

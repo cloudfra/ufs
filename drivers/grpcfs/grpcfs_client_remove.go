@@ -19,13 +19,14 @@ package grpcfs
 // answer only whether they worked, which is why it sits here.
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
 
 // Remove deletes the file or empty directory at name.
 func (fsys *grpcFS) Remove(name string) error {
-	return fsys.call("remove", name, func() error {
+	return fsys.call(types.OpRemove, name, func() error {
 		_, err := fsys.client.Remove(fsys.ctx, &proto.RemoveRequest{Name: name})
 		return err
 	})
@@ -33,7 +34,7 @@ func (fsys *grpcFS) Remove(name string) error {
 
 // RemoveAll deletes name and everything below it.
 func (fsys *grpcFS) RemoveAll(name string) error {
-	return fsys.call("removeall", name, func() error {
+	return fsys.call(types.OpRemoveAll, name, func() error {
 		_, err := fsys.client.RemoveAll(fsys.ctx, &proto.RemoveAllRequest{Name: name})
 		return err
 	})
@@ -41,7 +42,7 @@ func (fsys *grpcFS) RemoveAll(name string) error {
 
 // call runs one rpc that answers only whether it worked, naming op and name in
 // the error it returns.
-func (fsys *grpcFS) call(op, name string, rpc func() error) error {
+func (fsys *grpcFS) call(op types.OpType, name string, rpc func() error) error {
 	if err := fsys.closedErr(op, name); err != nil {
 		return err
 	}

@@ -20,16 +20,17 @@ package yamlfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *yamlFS) ReadLink(name string) (string, error) {
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	if _, err := fsys.lookup(name); err != nil {
-		return "", ufserrors.NewPathError("readlink", name, err)
+		return "", ufserrors.NewPathError(types.OpReadLink, name, err)
 	}
-	return "", ufserrors.NewPathError("readlink", name, fs.ErrInvalid)
+	return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrInvalid)
 }

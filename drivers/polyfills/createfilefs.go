@@ -24,8 +24,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const createFileOp = "create"
-
 // createPerm is the mode the emulation asks for when it creates a file. Create
 // takes no permission bits, so an emulated create has to choose the mode that a
 // native one would have chosen for itself: this is the mode [os.Create] asks
@@ -57,7 +55,7 @@ func Create(fsys fs.FS, name string) (types.File, error) {
 	if cFS, ok := fsys.(types.CreateFileFS); ok {
 		return cFS.Create(name)
 	}
-	if err := pathutil.ValidateFileName(createFileOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	// The write capability is probed before the name is queried, so a file
@@ -66,7 +64,7 @@ func Create(fsys fs.FS, name string) (types.File, error) {
 	if oFS, ok := fsys.(types.OpenFileFS); ok {
 		return createViaOpenFileFS(fsys, oFS, name)
 	}
-	return nil, ufserrors.NewUnimplemented(fsys, createFileOp)
+	return nil, ufserrors.NewUnimplemented(fsys, types.OpCreate)
 }
 
 // createViaOpenFileFS opens the file with an [types.OpenFileFS] for a file
@@ -80,7 +78,7 @@ func createViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, name string) (types.F
 		// it is refused here rather than returned as a handle that fails when
 		// written to.
 		isADir := fmt.Errorf("%q is a directory, %w", name, fs.ErrInvalid)
-		return nil, ufserrors.NewPathError(createFileOp, name, isADir)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, isADir)
 	}
 	// A stat that fails for any other reason leaves the name unknown, which is
 	// not a reason to refuse the create: the file system decides when the file

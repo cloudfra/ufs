@@ -28,7 +28,7 @@ var _ types.SymlinkFS = (*nestFS)(nil)
 // any name; oldname is the link's content, stored as given, so a relative
 // target is read relative to the link inside the file system holding it.
 func (fsys *nestFS) Symlink(oldname string, newname string) error {
-	return fsys.onLeaf("symlink", newname, func(leaf types.WriteFS, sub string) error {
+	return fsys.onLeaf(types.OpSymlink, newname, func(leaf types.WriteFS, sub string) error {
 		return polyfills.Symlink(leaf, oldname, sub)
 	})
 }

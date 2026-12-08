@@ -32,7 +32,7 @@ import (
 // transaction, so it is atomic. Missing parent directories of newPath are
 // created as Create does.
 func (fsys *boltFS) Rename(oldPath, newPath string) error {
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	var moved []string
@@ -77,7 +77,7 @@ func (fsys *boltFS) Rename(oldPath, newPath string) error {
 		return srcParent.DeleteBucket(srcKey)
 	})
 	if err != nil {
-		return ufserrors.NewLinkError("rename", oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 	for _, oldKey := range moved {
 		fsys.notify(types.NotifyRename, oldKey)

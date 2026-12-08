@@ -19,6 +19,7 @@ package grpcfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/proto"
 )
 
@@ -27,7 +28,7 @@ import (
 // file systems of drivers/core report for this method, so a refused name reads
 // the same whichever end of the connection refused it.
 func (fsys *grpcFS) MkdirAll(name string, perm fs.FileMode) error {
-	return fsys.call("mkdir", name, func() error {
+	return fsys.call(types.OpMkdir, name, func() error {
 		_, err := fsys.client.MkdirAll(fsys.ctx, &proto.MkdirAllRequest{Name: name, Mode: uint32(perm)})
 		return err
 	})

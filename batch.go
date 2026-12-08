@@ -23,8 +23,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const batchCreateOp = "batchcreate"
-
 // BatchCreate writes files to fsys as described by [BatchCreateFS]. It calls
 // fsys.BatchCreate when fsys implements [BatchCreateFS]. Otherwise it checks
 // every name first and then writes each file with MkdirAll and Create. That
@@ -38,12 +36,12 @@ func BatchCreate(fsys types.WriteFS, files ...types.BatchFile) error {
 	if b, ok := fsys.(types.BatchCreateFS); ok {
 		return b.BatchCreate(files)
 	}
-	if err := types.ValidateBatchFiles(batchCreateOp, files); err != nil {
+	if err := types.ValidateBatchFiles(types.OpBatchCreate, files); err != nil {
 		return err
 	}
 	for _, file := range files {
 		if err := createBatchFile(fsys, file); err != nil {
-			return ufserrors.NewPathError(batchCreateOp, file.Name, unwrapPathError(err))
+			return ufserrors.NewPathError(types.OpBatchCreate, file.Name, unwrapPathError(err))
 		}
 	}
 	return nil

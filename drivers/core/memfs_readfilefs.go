@@ -21,25 +21,26 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *memFS) ReadFile(name string) ([]byte, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readfile", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	fsys.mu.RLock()
 	defer fsys.mu.RUnlock()
 	node, ok := fsys.nodes[name]
 	if !ok {
-		return nil, ufserrors.NewPathError("readfile", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fs.ErrNotExist)
 	}
 	if node.isDir {
-		return nil, ufserrors.NewPathError("readfile", name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
 	}
 	return bytes.Clone(node.content), nil
 }

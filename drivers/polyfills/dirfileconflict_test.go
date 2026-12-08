@@ -135,9 +135,8 @@ func (f indexedFS) ClosestParent(name string) (string, bool, error) {
 	return found, isDir, nil
 }
 
-// conflictOp stands in for the op constant a polyfill caller passes, such as
-// createFileOp.
-const conflictOp = "mkdir"
+// conflictOp is the operation the conflict checks in this file are run under.
+const conflictOp = types.OpMkdir
 
 func TestCheckDirFileConflict(t *testing.T) {
 	t.Parallel()

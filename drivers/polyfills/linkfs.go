@@ -22,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const linkOp = "link"
-
 // Link creates newname as another name for the file at oldname, keeping the
 // contract of [types.LinkFS].
 //
@@ -35,12 +33,12 @@ func Link(fsys fs.FS, oldname string, newname string) error {
 	if cFS, ok := fsys.(types.LinkFS); ok {
 		return cFS.Link(oldname, newname)
 	}
-	if err := pathutil.ValidateFileName(linkOp, oldname); err != nil {
+	if err := pathutil.ValidateFileName(types.OpLink, oldname); err != nil {
 		return err
 	}
-	if err := pathutil.ValidateFileName(linkOp, newname); err != nil {
+	if err := pathutil.ValidateFileName(types.OpLink, newname); err != nil {
 		return err
 	}
 	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	return ufserrors.NewUnimplemented(fsys, linkOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpLink)
 }

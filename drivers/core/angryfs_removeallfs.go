@@ -17,13 +17,14 @@ package core
 // RemoveAll is [types.RemoveAllFS].
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *angryFS) RemoveAll(name string) error {
-	if err := pathutil.Validate("removeall", name); err != nil {
+	if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("removeall", name, errAngry)
+	return ufserrors.NewPathError(types.OpRemoveAll, name, errAngry)
 }

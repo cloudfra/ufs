@@ -47,10 +47,6 @@ const (
 	// archiveURIPrefix is put in front of the host path of an archive to open
 	// it through the archive driver.
 	archiveURIPrefix = "archive://"
-
-	// renameOp is the operation name recorded in the errors that Rename
-	// returns.
-	renameOp = "rename"
 )
 
 // FSArgs holds optional parameters for constructing a nestFS.
@@ -98,10 +94,10 @@ func (m *mountMap) put(name string, fsys *nestFS) error {
 	defer m.mu.Unlock()
 	for mountPoint := range m.m {
 		if _, ok := pathutil.RemovePrefix(mountPoint, name); ok {
-			return ufserrors.NewPathError("mount", name, fmt.Errorf("mount %q conflicts with %q. You must change the order so that mounting is properly nested. mounts: %s, %+v", name, mountPoint, m.baseName, m.m))
+			return ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("mount %q conflicts with %q. You must change the order so that mounting is properly nested. mounts: %s, %+v", name, mountPoint, m.baseName, m.m))
 		}
 		if subName, ok := pathutil.RemovePrefix(name, mountPoint); ok {
-			return ufserrors.NewPathError("mount", name, fmt.Errorf("mount %q is nested within %q. To correct, mount %q as %q within %q. mounts: %s, %+v", name, mountPoint, name, subName, mountPoint, m.baseName, m.m))
+			return ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("mount %q is nested within %q. To correct, mount %q as %q within %q. mounts: %s, %+v", name, mountPoint, name, subName, mountPoint, m.baseName, m.m))
 		}
 	}
 	m.m[path.Clean(name)] = fsys
@@ -360,12 +356,12 @@ func (m *mountMap) mounted() map[string]*nestFS {
 // teardown already under way; the check inside the lock is what decides.
 func (fsys *nestFS) statBase(name string) (fs.FileInfo, error) {
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	fsys.mu.RLock()
 	if fsys.closed.Load() {
 		fsys.mu.RUnlock()
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	info, err := fs.Stat(fsys.fsys, name)
 	fsys.mu.RUnlock()
@@ -465,7 +461,7 @@ func (fsys *nestFS) mountArchive(name string) (*nestFS, error) {
 		fsys.mu.RLock()
 		if fsys.closed.Load() {
 			fsys.mu.RUnlock()
-			return nil, ufserrors.NewPathError("mount", name, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpMount, name, fs.ErrClosed)
 		}
 		hostPath, err := hostFS.GetAbsPath(name)
 		fsys.mu.RUnlock()
@@ -479,16 +475,16 @@ func (fsys *nestFS) mountArchive(name string) (*nestFS, error) {
 		var err error
 		newFS, err = newBaseFS(ctx, archiveURIPrefix+absName)
 		if err != nil {
-			return nil, ufserrors.NewPathError("mount", name, err)
+			return nil, ufserrors.NewPathError(types.OpMount, name, err)
 		}
 	} else {
 		f, err := fsys.Open(name)
 		if err != nil {
-			return nil, ufserrors.NewPathError("mount", name, err)
+			return nil, ufserrors.NewPathError(types.OpMount, name, err)
 		}
 		newFS, err = newBaseFSFromFile(ctx, archiveURIPrefix+name, f)
 		if err != nil {
-			return nil, ufserrors.Join(ufserrors.NewPathError("mount", name, err), f.Close())
+			return nil, ufserrors.Join(ufserrors.NewPathError(types.OpMount, name, err), f.Close())
 		}
 	}
 
@@ -518,11 +514,11 @@ func (fsys *nestFS) getFSAndSubpath(name string) (*nestFS, string, error) {
 			}
 			subFS, err := targetFS.mountArchive(archiveName)
 			if err != nil {
-				return nil, "", ufserrors.NewPathError("mount", name, fmt.Errorf("cannot mount archive %s, %w", archiveName, err))
+				return nil, "", ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("cannot mount archive %s, %w", archiveName, err))
 			}
 			targetFS, targetName, err := subFS.getFSAndSubpath(subPath)
 			if err != nil {
-				return nil, "", ufserrors.NewPathError("mount", name, fmt.Errorf("cannot mount archive %s, %w", archiveName, err))
+				return nil, "", ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("cannot mount archive %s, %w", archiveName, err))
 			}
 			return targetFS, targetName, nil
 		}
@@ -561,7 +557,7 @@ func rewritePathError(err error, name, subName string) error {
 // Open is [fs.FS]: it hands out the file that a mount or the base file system
 // holds for name.
 func (fsys *nestFS) Open(name string) (fs.File, error) {
-	if err := fsys.validPath("open", name); err != nil {
+	if err := fsys.validPath(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -571,7 +567,7 @@ func (fsys *nestFS) Open(name string) (fs.File, error) {
 	// lock inside itself and deadlock against this nest's Close.
 	mountFS, subName, err := fsys.getFSAndSubpath(name)
 	if err != nil {
-		return nil, fsys.closedErr("open", name, err)
+		return nil, fsys.closedErr(types.OpOpen, name, err)
 	}
 
 	// The closed check and the call into the file system that holds name are
@@ -582,7 +578,7 @@ func (fsys *nestFS) Open(name string) (fs.File, error) {
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	f, err := mountFS.fsys.Open(subName)
 	mountFS.mu.RUnlock()
@@ -590,7 +586,7 @@ func (fsys *nestFS) Open(name string) (fs.File, error) {
 		if errors.Is(err, fs.ErrNotExist) && mountFS.isMountParent(subName) {
 			return makeReadDirFile(mountFS, subName), nil
 		}
-		return nil, mountFS.closedErr("open", name, rewritePathError(err, name, subName))
+		return nil, mountFS.closedErr(types.OpOpen, name, rewritePathError(err, name, subName))
 	}
 
 	if rdf, ok := f.(fs.ReadDirFile); ok {
@@ -602,7 +598,7 @@ func (fsys *nestFS) Open(name string) (fs.File, error) {
 
 	file, err := polyfills.ToBufferedFile(f, true, mountFS.args.BufMode)
 	if err != nil {
-		return nil, mountFS.closedErr("open", name, err)
+		return nil, mountFS.closedErr(types.OpOpen, name, err)
 	}
 	return file, nil
 }
@@ -628,7 +624,7 @@ func (fsys *nestFS) Open(name string) (fs.File, error) {
 // matching it. Operations that arrive before a guarded use are refused by
 // [nestFS.validPath] or by the check inside the section instead; this answers the
 // ones that were already in the middle.
-func (fsys *nestFS) closedErr(op, name string, err error) error {
+func (fsys *nestFS) closedErr(op types.OpType, name string, err error) error {
 	if err == nil || !fsys.closed.Load() {
 		return err
 	}
@@ -723,7 +719,7 @@ func isArchiveMountPath(mountPath string) bool {
 // nest's Close, and puts the nest's path back into a *fs.PathError it returns.
 // It is the shape of every pass-through of an optional interface that acts on
 // one name.
-func (fsys *nestFS) onLeaf(op string, name string, call func(leaf types.WriteFS, subName string) error) error {
+func (fsys *nestFS) onLeaf(op types.OpType, name string, call func(leaf types.WriteFS, subName string) error) error {
 	if err := fsys.validPath(op, name); err != nil {
 		return err
 	}
@@ -741,7 +737,7 @@ func (fsys *nestFS) onLeaf(op string, name string, call func(leaf types.WriteFS,
 	return rewritePathError(err, name, subName)
 }
 
-func (fsys *nestFS) validPath(op string, name string) error {
+func (fsys *nestFS) validPath(op types.OpType, name string) error {
 	if err := pathutil.Validate(op, name); err != nil {
 		return err
 	}
@@ -806,7 +802,7 @@ func (rdf *readDirFile) Stat() (fs.FileInfo, error) {
 }
 
 func (rdf *readDirFile) Read(_ []byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: rdf.name, Err: errors.New("is a directory")}
+	return 0, &fs.PathError{Op: string(types.OpRead), Path: rdf.name, Err: errors.New("is a directory")}
 }
 
 func (rdf *readDirFile) Close() error {

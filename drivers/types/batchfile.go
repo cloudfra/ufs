@@ -49,7 +49,7 @@ const linearUniqueFiles = 16
 //
 // Two names of one batch can still conflict, such as a file and a file
 // below that name, which only the file system can report.
-func ValidateBatchFiles(op string, files []BatchFile) error {
+func ValidateBatchFiles(op OpType, files []BatchFile) error {
 	if len(files) <= linearUniqueFiles {
 		for i, file := range files {
 			if err := pathutil.ValidateFileName(op, file.Name); err != nil {
@@ -77,7 +77,7 @@ func ValidateBatchFiles(op string, files []BatchFile) error {
 }
 
 // duplicateName reports the error for a name that a batch writes twice.
-func duplicateName(op, name string) error {
+func duplicateName(op OpType, name string) error {
 	return ufserrors.NewPathError(op, name,
 		fmt.Errorf("%q is written twice in this batch: %w", name, fs.ErrInvalid))
 }

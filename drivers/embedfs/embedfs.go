@@ -35,7 +35,7 @@ type embedFS struct {
 }
 
 func (fsys *embedFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	return fsys.fsys.Open(name)

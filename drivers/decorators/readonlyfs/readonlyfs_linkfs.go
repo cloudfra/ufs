@@ -25,5 +25,5 @@ var _ types.LinkFS = (*readOnlyFS)(nil)
 
 // Link is refused.
 func (fsys *readOnlyFS) Link(oldname string, newname string) error {
-	return refuseLink("link", oldname, newname)
+	return refuseLink(types.OpLink, oldname, newname)
 }

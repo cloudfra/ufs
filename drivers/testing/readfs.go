@@ -266,37 +266,37 @@ func Constructor(t *testing.T, _ Args, createFSFunc func(t *testing.T) types.Rea
 func InvalidPathsForReadFS(t *testing.T, _ Args, createFS func(*testing.T) types.ReadFS) {
 	tests := []struct {
 		name   string
-		wantOp string
+		wantOp types.OpType
 		op     func(fsys types.ReadFS, path string) error
 	}{
 		{
 			name:   "Open",
-			wantOp: "open",
+			wantOp: types.OpOpen,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Open(path); return err },
 		},
 		{
 			name:   "Stat",
-			wantOp: "stat",
+			wantOp: types.OpStat,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Stat(path); return err },
 		},
 		{
 			name:   "Lstat",
-			wantOp: "lstat",
+			wantOp: types.OpLstat,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Lstat(path); return err },
 		},
 		{
 			name:   "ReadFile",
-			wantOp: "readfile",
+			wantOp: types.OpReadFile,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadFile(path); return err },
 		},
 		{
 			name:   "ReadDir",
-			wantOp: "readdir",
+			wantOp: types.OpReadDir,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadDir(path); return err },
 		},
 		{
 			name:   "ReadLink",
-			wantOp: "readlink",
+			wantOp: types.OpReadLink,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadLink(path); return err },
 		},
 	}

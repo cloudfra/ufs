@@ -33,7 +33,7 @@ func localFSNormalizePath(name string) string {
 	return strings.TrimPrefix(name, "file:")
 }
 
-func validLocalPath(op, name string) error {
+func validLocalPath(op types.OpType, name string) error {
 	return pathutil.Validate(op, name)
 }
 

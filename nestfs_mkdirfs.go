@@ -28,7 +28,7 @@ var _ types.MkdirFS = (*nestFS)(nil)
 
 // Mkdir is [types.MkdirFS]: one directory, in the file system holding name.
 func (fsys *nestFS) Mkdir(name string, perm fs.FileMode) error {
-	return fsys.onLeaf("mkdir", name, func(leaf types.WriteFS, sub string) error {
+	return fsys.onLeaf(types.OpMkdir, name, func(leaf types.WriteFS, sub string) error {
 		return polyfills.Mkdir(leaf, sub, perm)
 	})
 }

@@ -32,20 +32,20 @@ import (
 
 func (fsys *boltFS) Create(name string) (types.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("create", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	if name == pathutil.CwdPath {
-		return nil, ufserrors.NewPathError("create", name, fmt.Errorf("%w: %w", errIsDirectory, fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fmt.Errorf("%w: %w", errIsDirectory, fs.ErrInvalid))
 	}
 
 	now := time.Now()
 	mode := fs.ModePerm
 	record, err := encodeBoltRecord(mode, now, nil)
 	if err != nil {
-		return nil, ufserrors.NewPathError("create", name, err)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, err)
 	}
 	var existed bool
 	err = fsys.update(func(tx *bolt.Tx) error {
@@ -60,7 +60,7 @@ func (fsys *boltFS) Create(name string) (types.File, error) {
 		return bkt.Put(key, record)
 	})
 	if err != nil {
-		return nil, ufserrors.NewPathError("create", name, err)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, err)
 	}
 
 	if existed {

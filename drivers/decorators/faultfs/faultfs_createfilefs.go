@@ -22,7 +22,7 @@ import (
 )
 
 func (fsys *faultFS) Create(name string) (types.File, error) {
-	if err := fsys.maybeInjectFault("create", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.Create(name)

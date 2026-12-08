@@ -76,11 +76,11 @@ type archiveFS struct {
 // Open is [fs.FS]: it hands out the entry the archive holds for name. A closed
 // file system reports [fs.ErrClosed].
 func (fsys *archiveFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	return fsys.fsys.Open(name)
 }

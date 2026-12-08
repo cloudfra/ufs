@@ -33,16 +33,16 @@ import (
 // change even though its content did not.
 func (fsys *memFS) Chtimes(name string, _ time.Time, mtime time.Time) error {
 	if fsys.isClosed() {
-		return ufserrors.NewPathError("chtimes", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpChtimes, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("chtimes", name); err != nil {
+	if err := pathutil.Validate(types.OpChtimes, name); err != nil {
 		return err
 	}
 	fsys.mu.Lock()
 	node, ok := fsys.nodes[name]
 	if !ok {
 		fsys.mu.Unlock()
-		return ufserrors.NewPathError("chtimes", name, fs.ErrNotExist)
+		return ufserrors.NewPathError(types.OpChtimes, name, fs.ErrNotExist)
 	}
 	if !mtime.IsZero() {
 		node.modTime = mtime

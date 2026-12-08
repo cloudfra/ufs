@@ -97,12 +97,12 @@ func (fsys *yamlFS) Close() error {
 }
 
 func (fsys *yamlFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	entry, err := fsys.lookup(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 	if entry.info.IsDir() {
 		return &dirFile{path: name, info: entry.info, entries: slices.Clone(entry.entries)}, nil
@@ -154,7 +154,7 @@ func (d *dirFile) Stat() (fs.FileInfo, error) {
 }
 
 func (d *dirFile) Read([]byte) (int, error) {
-	return 0, ufserrors.NewPathError("read", d.path, errIsDir)
+	return 0, ufserrors.NewPathError(types.OpRead, d.path, errIsDir)
 }
 
 func (d *dirFile) Close() error {

@@ -22,6 +22,7 @@ import (
 	"path"
 
 	"cloud.google.com/go/storage"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"google.golang.org/api/iterator"
@@ -31,12 +32,12 @@ import (
 // system reports [fs.ErrClosed].
 func (fsys *gcsFS) RemoveAll(name string) error {
 	if name != pathutil.CwdPath {
-		if err := pathutil.Validate("removeall", name); err != nil {
+		if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
 			return err
 		}
 	}
 	if fsys.closed.Load() {
-		return ufserrors.NewPathError("removeall", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemoveAll, name, fs.ErrClosed)
 	}
 	return fsys.removeTree(name)
 }
@@ -56,7 +57,7 @@ func (fsys *gcsFS) removeTree(name string) error {
 		objPath := path.Join(fsys.baseDir, name)
 		// Best-effort delete of the exact object; ignore not-found.
 		if delErr := bkt.Object(objPath).Delete(fsys.ctx); delErr != nil && !errors.Is(delErr, storage.ErrObjectNotExist) {
-			return ufserrors.NewPathError("removeall", name, delErr)
+			return ufserrors.NewPathError(types.OpRemoveAll, name, delErr)
 		}
 		listPrefix = objPath + "/"
 	}
@@ -68,10 +69,10 @@ func (fsys *gcsFS) removeTree(name string) error {
 			break
 		}
 		if err != nil {
-			return ufserrors.NewPathError("removeall", name, err)
+			return ufserrors.NewPathError(types.OpRemoveAll, name, err)
 		}
 		if delErr := bkt.Object(attrs.Name).Delete(fsys.ctx); delErr != nil && !errors.Is(delErr, storage.ErrObjectNotExist) {
-			return ufserrors.NewPathError("removeall", name, delErr)
+			return ufserrors.NewPathError(types.OpRemoveAll, name, delErr)
 		}
 	}
 	return nil

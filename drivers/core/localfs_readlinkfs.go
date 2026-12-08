@@ -16,8 +16,12 @@ package core
 
 // ReadLink is the [fs.ReadLinkFS] half of [types.ReadFS].
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *localFS) ReadLink(name string) (string, error) {
-	if err := validLocalPath("readlink", name); err != nil {
+	if err := validLocalPath(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	return fsys.osFS.Readlink(name)

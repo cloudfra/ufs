@@ -22,25 +22,26 @@ import (
 	"errors"
 	"io"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
 
 // ReadFile returns the whole content of the file at name.
 func (fsys *grpcFS) ReadFile(name string) ([]byte, error) {
-	if err := fsys.closedErr("readfile", name); err != nil {
+	if err := fsys.closedErr(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
-	if err := pathutil.ValidateFileName("readfile", name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
-	return fsys.readRange("readfile", name, 0, 0)
+	return fsys.readRange(types.OpReadFile, name, 0, 0)
 }
 
 // readRange asks the ReadFile rpc for the part of a file that starts at offset
 // and runs for limit bytes, a limit of none meaning to the end, and concatenates
 // the frames it streams back.
-func (fsys *grpcFS) readRange(op, name string, offset, limit int64) ([]byte, error) {
+func (fsys *grpcFS) readRange(op types.OpType, name string, offset, limit int64) ([]byte, error) {
 	stream, err := fsys.client.ReadFile(fsys.ctx, &proto.ReadFileRequest{Name: name, Offset: offset, Limit: limit})
 	if err != nil {
 		return nil, pathError(op, name, err)

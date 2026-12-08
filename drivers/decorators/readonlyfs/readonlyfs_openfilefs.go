@@ -35,10 +35,10 @@ import (
 // [Open] does.
 func (fsys *readOnlyFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
 	if _, writes := polyfills.OpenFileAccess(flag); writes || flag&(os.O_CREATE|os.O_TRUNC) != 0 {
-		if err := pathutil.Validate("open", name); err != nil {
+		if err := pathutil.Validate(types.OpOpen, name); err != nil {
 			return nil, err
 		}
-		return nil, ufserrors.NewPathError("open", name, fs.ErrPermission)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrPermission)
 	}
 	f, err := polyfills.OpenFile(fsys.ReadFS, name, flag, perm)
 	if err != nil {

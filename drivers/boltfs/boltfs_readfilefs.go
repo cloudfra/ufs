@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	bolt "go.etcd.io/bbolt"
@@ -30,13 +31,13 @@ import (
 
 func (fsys *boltFS) ReadFile(name string) ([]byte, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readfile", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	if name == pathutil.CwdPath {
-		return nil, ufserrors.NewPathError("readfile", name, fmt.Errorf("%w: %w", errIsDirectory, fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fmt.Errorf("%w: %w", errIsDirectory, fs.ErrInvalid))
 	}
 	var content []byte
 	err := fsys.view(func(tx *bolt.Tx) error {
@@ -59,7 +60,7 @@ func (fsys *boltFS) ReadFile(name string) ([]byte, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, ufserrors.NewPathError("readfile", name, err)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, err)
 	}
 	return content, nil
 }

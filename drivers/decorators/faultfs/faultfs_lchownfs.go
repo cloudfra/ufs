@@ -26,7 +26,7 @@ var _ types.LchownFS = (*faultFS)(nil)
 
 // Lchown is [types.LchownFS].
 func (fsys *faultFS) Lchown(name string, uid int, gid int) error {
-	if err := fsys.maybeInjectFault("lchown", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpLchown, name); err != nil {
 		return err
 	}
 	return polyfills.Lchown(fsys.inner, name, uid, gid)

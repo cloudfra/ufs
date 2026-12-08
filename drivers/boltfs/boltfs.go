@@ -235,7 +235,7 @@ func (f *boltFile) Close() error {
 	name := f.Path()
 	if err := f.fsys.writeFileContent(name, mode, modTime, content); err != nil {
 		f.MarkDirty()
-		return ufserrors.NewPathError("close", name, err)
+		return ufserrors.NewPathError(types.OpClose, name, err)
 	}
 	f.fsys.notify(types.NotifyWrite, name)
 	return f.File.Close()
@@ -276,7 +276,7 @@ func (d *boltDirFile) Stat() (fs.FileInfo, error) {
 }
 
 func (d *boltDirFile) Read([]byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: d.path, Err: errIsDirectory}
+	return 0, &fs.PathError{Op: string(types.OpRead), Path: d.path, Err: errIsDirectory}
 }
 
 func (d *boltDirFile) Close() error {
@@ -487,9 +487,9 @@ func closedErr(err error) error {
 
 func (fsys *boltFS) Open(name string) (fs.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -524,7 +524,7 @@ func (fsys *boltFS) Open(name string) (fs.File, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 	return file, nil
 }

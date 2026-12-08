@@ -101,7 +101,7 @@ func (f *grpcFile) Read(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
-		return 0, ufserrors.NewPathError("read", f.name, fs.ErrClosed)
+		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrClosed)
 	}
 	if f.failure != nil {
 		return 0, f.failure
@@ -132,7 +132,7 @@ func (f *grpcFile) fillLocked() error {
 		stream, err := f.fsys.client.ReadFile(ctx, &proto.ReadFileRequest{Name: f.name, Offset: f.pos})
 		if err != nil {
 			cancel()
-			f.failure = pathError("read", f.name, err)
+			f.failure = pathError(types.OpRead, f.name, err)
 			return f.failure
 		}
 		f.stream, f.cancel = stream, cancel
@@ -148,7 +148,7 @@ func (f *grpcFile) fillLocked() error {
 			return nil
 		}
 		if err != nil {
-			f.failure = pathError("read", f.name, err)
+			f.failure = pathError(types.OpRead, f.name, err)
 			return f.failure
 		}
 		if len(frame.GetData()) > 0 {
@@ -162,12 +162,12 @@ func (f *grpcFile) fillLocked() error {
 // [fs.FS.Open] promises. Content goes into a file through the handle of
 // [grpcFS.Create].
 func (f *grpcFile) Write([]byte) (int, error) {
-	return 0, ufserrors.NewPathError("write", f.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrInvalid)
 }
 
 // WriteString is refused for the same reason Write is.
 func (f *grpcFile) WriteString(string) (int, error) {
-	return 0, ufserrors.NewPathError("write", f.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrInvalid)
 }
 
 // Seek moves the position the handle reads from.
@@ -175,7 +175,7 @@ func (f *grpcFile) Seek(offset int64, whence int) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
-		return 0, ufserrors.NewPathError("seek", f.name, fs.ErrClosed)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fs.ErrClosed)
 	}
 	if f.failure != nil {
 		return 0, f.failure
@@ -189,10 +189,10 @@ func (f *grpcFile) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekEnd:
 		pos = f.info.Size() + offset
 	default:
-		return 0, ufserrors.NewPathError("seek", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fs.ErrInvalid)
 	}
 	if pos < 0 {
-		return 0, ufserrors.NewPathError("seek", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fs.ErrInvalid)
 	}
 	if pos != f.pos {
 		// The stream is left where it was, so moving means giving it up and
@@ -247,7 +247,7 @@ func (f *grpcFile) ReadAt(p []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
-		return 0, ufserrors.NewPathError("readat", f.name, fs.ErrClosed)
+		return 0, ufserrors.NewPathError(types.OpReadAt, f.name, fs.ErrClosed)
 	}
 	if f.failure != nil {
 		return 0, f.failure
@@ -275,7 +275,7 @@ func (f *grpcFile) ReadAt(p []byte, off int64) (int, error) {
 			f.window = min(max(2*f.window, readChunkSize), maxReadAhead)
 			limit = max(limit, f.window)
 		}
-		data, err := f.fsys.readRange("readat", f.name, end, limit)
+		data, err := f.fsys.readRange(types.OpReadAt, f.name, end, limit)
 		if err != nil {
 			return 0, err
 		}
@@ -305,7 +305,7 @@ func (f *grpcFile) ReadAt(p []byte, off int64) (int, error) {
 // an open file, which is also what keeps the size io.SeekEnd is measured from
 // from going stale under a handle that is held across a write.
 func (f *grpcFile) Stat() (fs.FileInfo, error) {
-	info, err := f.fsys.stat("stat", f.name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
+	info, err := f.fsys.stat(types.OpStat, f.name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
 	if err != nil {
 		return nil, err
 	}

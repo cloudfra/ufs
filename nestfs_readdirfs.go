@@ -23,11 +23,12 @@ import (
 	"io/fs"
 	"log/slog"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *nestFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := fsys.validPath("readdir", name); err != nil {
+	if err := fsys.validPath(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 
@@ -42,7 +43,7 @@ func (fsys *nestFS) ReadDir(name string) ([]fs.DirEntry, error) {
 		mountFS.mu.RLock()
 		if mountFS.closed.Load() {
 			mountFS.mu.RUnlock()
-			return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 		}
 		dirs, err := cFsys.ReadDir(subName)
 		mountFS.mu.RUnlock()
@@ -56,7 +57,7 @@ func (fsys *nestFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 	}
 	f, err := mountFS.fsys.Open(subName)
 	mountFS.mu.RUnlock()
@@ -71,7 +72,7 @@ func (fsys *nestFS) ReadDir(name string) ([]fs.DirEntry, error) {
 
 	readDirFile, ok := f.(fs.ReadDirFile)
 	if !ok {
-		return nil, ufserrors.NewPathError("readdir", name, fmt.Errorf("%s is not a directory", name))
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fmt.Errorf("%s is not a directory", name))
 	}
 
 	dirs, err := readDirFile.ReadDir(-1)

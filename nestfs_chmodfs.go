@@ -27,7 +27,7 @@ var _ types.ChmodFS = (*nestFS)(nil)
 
 // Chmod is [types.ChmodFS].
 func (fsys *nestFS) Chmod(name string, mode fs.FileMode) error {
-	return fsys.onLeaf("chmod", name, func(leaf types.WriteFS, sub string) error {
+	return fsys.onLeaf(types.OpChmod, name, func(leaf types.WriteFS, sub string) error {
 		return polyfills.Chmod(leaf, sub, mode)
 	})
 }

@@ -21,13 +21,14 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *embedFS) Remove(name string) error {
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("remove", name, fmt.Errorf("embedFS is read-only, cannot remove %q: %w", name, fs.ErrPermission))
+	return ufserrors.NewPathError(types.OpRemove, name, fmt.Errorf("embedFS is read-only, cannot remove %q: %w", name, fs.ErrPermission))
 }

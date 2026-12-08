@@ -28,7 +28,7 @@ var _ types.MkdirFS = (*faultFS)(nil)
 
 // Mkdir is [types.MkdirFS].
 func (fsys *faultFS) Mkdir(name string, perm fs.FileMode) error {
-	if err := fsys.maybeInjectFault("mkdir", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpMkdir, name); err != nil {
 		return err
 	}
 	return polyfills.Mkdir(fsys.inner, name, perm)

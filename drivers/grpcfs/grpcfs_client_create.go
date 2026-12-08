@@ -43,20 +43,20 @@ import (
 // the levels in front of it, which is what [grpcFS.checkAbove] does: the lookup
 // of the name itself says nothing about them.
 func (fsys *grpcFS) Create(name string) (types.File, error) {
-	if err := fsys.closedErr("create", name); err != nil {
+	if err := fsys.closedErr(types.OpCreate, name); err != nil {
 		return nil, err
 	}
-	if err := pathutil.ValidateFileName("create", name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpCreate, name); err != nil {
 		return nil, err
 	}
-	info, statErr := fsys.stat("create", name, proto.SymlinkHandling_SYMLINK_HANDLING_NO_FOLLOW)
+	info, statErr := fsys.stat(types.OpCreate, name, proto.SymlinkHandling_SYMLINK_HANDLING_NO_FOLLOW)
 	switch {
 	case statErr == nil && info.IsDir():
-		return nil, ufserrors.NewPathError("create", name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fs.ErrInvalid)
 	case errors.Is(statErr, fs.ErrNotExist):
 		// Nothing under that name is there yet, so the only thing that can say
 		// whether the name could hold a file is what stands above it.
-		if err := fsys.checkAbove("create", name); err != nil {
+		if err := fsys.checkAbove(types.OpCreate, name); err != nil {
 			return nil, err
 		}
 	case statErr != nil:
@@ -80,7 +80,7 @@ func (fsys *grpcFS) Create(name string) (types.File, error) {
 // which the ClosestParent rpc reports in one round trip however many levels are
 // missing. The levels are followed through a symbolic link rather than looked
 // at as links, because a linked directory is a parent a file system accepts.
-func (fsys *grpcFS) checkAbove(op, name string) error {
+func (fsys *grpcFS) checkAbove(op types.OpType, name string) error {
 	dir := path.Dir(name)
 	if dir == "." || dir == "/" {
 		return nil
@@ -102,7 +102,7 @@ func (fsys *grpcFS) checkAbove(op, name string) error {
 }
 
 // walkAbove is checkAbove for a server without the ClosestParent rpc.
-func (fsys *grpcFS) walkAbove(op, name string) error {
+func (fsys *grpcFS) walkAbove(op types.OpType, name string) error {
 	for dir := path.Dir(name); dir != "." && dir != "/" && dir != name; dir = path.Dir(dir) {
 		info, err := fsys.stat(op, dir, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
 		if errors.Is(err, fs.ErrNotExist) {

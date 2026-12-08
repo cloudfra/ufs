@@ -181,7 +181,7 @@ func watcherInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) watcherRe
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				closer, err := fsys.Watch(t.Context(), name, watchNoHook)
-				ufsTesting.AssertInvalidPathError(t, name, err, "watch")
+				ufsTesting.AssertInvalidPathError(t, name, err, types.OpWatch)
 				// AssertInvalidPathError checks the shape of the error only, so
 				// the sentinel is checked here too: a file system that started
 				// watching an invalid name reports the same Op and Path for a

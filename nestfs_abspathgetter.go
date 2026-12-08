@@ -20,11 +20,12 @@ package ufs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *nestFS) GetAbsPath(name string) (string, error) {
-	if err := fsys.validPath(absPathOp, name); err != nil {
+	if err := fsys.validPath(types.OpAbsPath, name); err != nil {
 		return "", err
 	}
 	if rfs, ok := fsys.fsys.(AbsPathGetter); ok {
@@ -33,7 +34,7 @@ func (fsys *nestFS) GetAbsPath(name string) (string, error) {
 		fsys.mu.RLock()
 		if fsys.closed.Load() {
 			fsys.mu.RUnlock()
-			return "", ufserrors.NewPathError(absPathOp, name, fs.ErrClosed)
+			return "", ufserrors.NewPathError(types.OpAbsPath, name, fs.ErrClosed)
 		}
 		abs, err := rfs.GetAbsPath(name)
 		fsys.mu.RUnlock()

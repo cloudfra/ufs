@@ -30,9 +30,9 @@ import (
 
 func (fsys *memFS) Create(name string) (types.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("create", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	fsys.mu.Lock()
@@ -40,11 +40,11 @@ func (fsys *memFS) Create(name string) (types.File, error) {
 
 	existing, existed := fsys.nodes[name]
 	if existed && existing.isDir {
-		return nil, ufserrors.NewPathError("create", name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
 	}
 	if dir := path.Dir(name); dir != pathutil.CwdPath {
 		if err := fsys.checkDirsLocked(dir); err != nil {
-			return nil, ufserrors.NewPathError("create", name, err)
+			return nil, ufserrors.NewPathError(types.OpCreate, name, err)
 		}
 	}
 

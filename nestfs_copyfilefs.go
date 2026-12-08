@@ -35,13 +35,12 @@ var _ types.CopyFileFS = (*nestFS)(nil)
 // its efficiency. Across two the content is streamed from one to the other
 // through this nest, after checking that dstPath is not already there.
 func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
-	const op = "copy"
 	for _, name := range []string{srcPath, dstPath} {
-		if err := fsys.validPath(op, name); err != nil {
+		if err := fsys.validPath(types.OpCopy, name); err != nil {
 			return err
 		}
 		if pathutil.IsCwd(name) {
-			return ufserrors.NewPathError(op, name, fs.ErrPermission)
+			return ufserrors.NewPathError(types.OpCopy, name, fs.ErrPermission)
 		}
 	}
 	src, srcSub, err := fsys.getFSAndSubpath(srcPath)
@@ -53,12 +52,12 @@ func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 		return err
 	}
 	if src == dst {
-		return fsys.onLeaf(op, srcPath, func(leaf types.WriteFS, _ string) error {
+		return fsys.onLeaf(types.OpCopy, srcPath, func(leaf types.WriteFS, _ string) error {
 			return polyfills.CopyFile(leaf, srcSub, dstSub)
 		})
 	}
 	if _, err := fsys.Lstat(dstPath); err == nil {
-		return ufserrors.NewPathError(op, dstPath, fs.ErrExist)
+		return ufserrors.NewPathError(types.OpCopy, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -72,7 +71,7 @@ func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		return ufserrors.Join(ufserrors.NewPathError(op, dstPath, err), out.Close())
+		return ufserrors.Join(ufserrors.NewPathError(types.OpCopy, dstPath, err), out.Close())
 	}
 	return out.Close()
 }

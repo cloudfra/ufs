@@ -170,7 +170,7 @@ func mkdirAllInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) mkdirAll
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				err := fsys.MkdirAll(name, fs.ModePerm)
-				ufsTesting.AssertInvalidPathError(t, name, err, "mkdir")
+				ufsTesting.AssertInvalidPathError(t, name, err, types.OpMkdir)
 				// AssertInvalidPathError checks the shape of the error only, so
 				// the sentinel is checked here too: a file system that looks an
 				// invalid name up before validating it reports fs.ErrNotExist in

@@ -75,9 +75,9 @@ import (
 // error they report.
 func (fsys *memFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -95,17 +95,17 @@ func (fsys *memFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File
 	switch {
 	case existed && flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL:
 		fsys.mu.Unlock()
-		return nil, ufserrors.NewPathError("open", name, fs.ErrExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrExist)
 	case !existed && flag&os.O_CREATE == 0:
 		fsys.mu.Unlock()
-		return nil, ufserrors.NewPathError("open", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrNotExist)
 	case existed && node.isDir:
 		fsys.mu.Unlock()
 		// The truncate is a write to the name even when the access bits ask
 		// only to read, so a read-only open of a directory that carries
 		// os.O_TRUNC is refused the way a writable one is.
 		if writable || flag&os.O_TRUNC != 0 {
-			return nil, ufserrors.NewPathError("open", name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
+			return nil, ufserrors.NewPathError(types.OpOpen, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
 		}
 		dir, err := fsys.openDir(name)
 		if err != nil {
@@ -116,7 +116,7 @@ func (fsys *memFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File
 		if dir := path.Dir(name); dir != pathutil.CwdPath {
 			if err := fsys.checkDirsLocked(dir); err != nil {
 				fsys.mu.Unlock()
-				return nil, ufserrors.NewPathError("open", name, err)
+				return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 			}
 		}
 		node = &memNode{

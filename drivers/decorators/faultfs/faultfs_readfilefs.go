@@ -17,8 +17,12 @@ package faultfs
 // ReadFile is the [fs.ReadFileFS] half of [types.ReadFS], faulted and
 // then delegated to the wrapped file system.
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *faultFS) ReadFile(name string) ([]byte, error) {
-	if err := fsys.maybeInjectFault("readfile", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.ReadFile(name)

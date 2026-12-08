@@ -24,13 +24,14 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *readOnlyFS) Chtimes(name string, _ time.Time, _ time.Time) error {
-	if err := pathutil.Validate("chtimes", name); err != nil {
+	if err := pathutil.Validate(types.OpChtimes, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("chtimes", name, fs.ErrPermission)
+	return ufserrors.NewPathError(types.OpChtimes, name, fs.ErrPermission)
 }

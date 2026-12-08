@@ -27,7 +27,7 @@ var _ types.MkdirFS = (*grpcFS)(nil)
 
 // Mkdir creates the directory name, whose parent must exist.
 func (fsys *grpcFS) Mkdir(name string, perm fs.FileMode) error {
-	return fsys.pathCall("mkdir", name, func() error {
+	return fsys.pathCall(types.OpMkdir, name, func() error {
 		_, err := fsys.client.Mkdir(fsys.ctx, &proto.MkdirRequest{Name: name, Mode: uint32(perm)})
 		return err
 	})

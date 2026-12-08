@@ -24,4 +24,6 @@ import (
 var _ types.SymlinkFS = (*readOnlyFS)(nil)
 
 // Symlink is refused.
-func (fsys *readOnlyFS) Symlink(_ string, newname string) error { return refuse("symlink", newname) }
+func (fsys *readOnlyFS) Symlink(_ string, newname string) error {
+	return refuse(types.OpSymlink, newname)
+}

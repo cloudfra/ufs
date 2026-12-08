@@ -17,15 +17,16 @@ package keyguardfs
 // The [fs.ReadFileFS] half of a guard.
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *keyGuardFS) ReadFile(name string) ([]byte, error) {
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	if fsys.protected(name) {
-		return nil, fsys.denied("readfile", name)
+		return nil, fsys.denied(types.OpReadFile, name)
 	}
 
 	return fsys.inner.ReadFile(name)

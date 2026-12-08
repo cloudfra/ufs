@@ -19,22 +19,23 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *memFS) ReadLink(name string) (string, error) {
 	if fsys.isClosed() {
-		return "", ufserrors.NewPathError("readlink", name, fs.ErrClosed)
+		return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	fsys.mu.RLock()
 	defer fsys.mu.RUnlock()
 	if _, ok := fsys.nodes[name]; !ok {
-		return "", ufserrors.NewPathError("readlink", name, fs.ErrNotExist)
+		return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrNotExist)
 	}
 	// memFS has no symlinks; every extant path is a regular file or directory.
-	return "", ufserrors.NewPathError("readlink", name, fs.ErrInvalid)
+	return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrInvalid)
 }

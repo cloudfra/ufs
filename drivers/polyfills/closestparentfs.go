@@ -24,8 +24,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const closestParentOp = "closestparent"
-
 // ClosestParent returns the closest node that exists at or above name, name
 // itself included, and reports whether that node is a directory, keeping the
 // contract of [types.ClosestParentFS].
@@ -42,7 +40,7 @@ func ClosestParent(fsys fs.FS, name string) (parent string, isDir bool, err erro
 	if cFS, ok := fsys.(types.ClosestParentFS); ok {
 		return cFS.ClosestParent(name)
 	}
-	if err := pathutil.ValidateFileName(closestParentOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpClosestParent, name); err != nil {
 		return "", false, err
 	}
 	for dir := name; ; dir = path.Dir(dir) {
@@ -55,7 +53,7 @@ func ClosestParent(fsys fs.FS, name string) (parent string, isDir bool, err erro
 		case dir == pathutil.CwdPath:
 			// Even the root is missing, which no file system that answers
 			// lookups at all reports; say so rather than inventing a parent.
-			return "", false, ufserrors.NewPathError(closestParentOp, name, err)
+			return "", false, ufserrors.NewPathError(types.OpClosestParent, name, err)
 		}
 	}
 }

@@ -36,9 +36,9 @@ import (
 // Remove, RemoveAll, MkdirAll).
 func (fsys *boltFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("watch", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("watch", name); err != nil {
+	if err := pathutil.Validate(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 
@@ -47,7 +47,7 @@ func (fsys *boltFS) Watch(ctx context.Context, name string, hook types.NotifyHoo
 			_, err := lookupDir(tx, name)
 			return err
 		}); err != nil {
-			return nil, ufserrors.NewPathError("watch", name, err)
+			return nil, ufserrors.NewPathError(types.OpWatch, name, err)
 		}
 	}
 

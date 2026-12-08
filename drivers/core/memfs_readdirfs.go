@@ -19,28 +19,29 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *memFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 	}
 	if name == pathutil.CwdPath {
 		return fsys.listDir(pathutil.CwdPath)
 	}
-	if err := pathutil.Validate("readdir", name); err != nil {
+	if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	fsys.mu.RLock()
 	node, ok := fsys.nodes[name]
 	fsys.mu.RUnlock()
 	if !ok {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrNotExist)
 	}
 	if !node.isDir {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrInvalid)
 	}
 	return fsys.listDir(name)
 }

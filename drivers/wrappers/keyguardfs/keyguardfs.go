@@ -137,11 +137,11 @@ func modeOrDefault(mode string) string {
 }
 
 func (fsys *keyGuardFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	if fsys.protected(name) {
-		return nil, fsys.denied("open", name)
+		return nil, fsys.denied(types.OpOpen, name)
 	}
 
 	file, err := fsys.inner.Open(name)
@@ -184,7 +184,7 @@ func (fsys *keyGuardFS) hiding() bool {
 
 // denied is the error for a protected name: a permission failure naming the
 // policy, or a missing file for a guard that hides its refusals.
-func (fsys *keyGuardFS) denied(op, name string) error {
+func (fsys *keyGuardFS) denied(op types.OpType, name string) error {
 	if fsys.hiding() {
 		return ufserrors.NewPathError(op, name, fs.ErrNotExist)
 	}

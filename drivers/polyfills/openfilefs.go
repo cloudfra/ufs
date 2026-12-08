@@ -25,8 +25,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const openFileOp = "open"
-
 // OpenFile opens name with the [os.OpenFile] flags in flag and the permission
 // bits in perm.
 //
@@ -68,7 +66,7 @@ func OpenFile(fsys fs.FS, name string, flag int, perm fs.FileMode) (types.File, 
 	if oFS, ok := fsys.(types.OpenFileFS); ok {
 		return oFS.OpenFile(name, flag, perm)
 	}
-	if err := pathutil.ValidateFileName(openFileOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -83,16 +81,16 @@ func OpenFile(fsys fs.FS, name string, flag int, perm fs.FileMode) (types.File, 
 		// reports its own reason when the file is opened.
 		return nil, err
 	case exists && flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL:
-		return nil, ufserrors.NewPathError(openFileOp, name, fs.ErrExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrExist)
 	case !exists && flag&os.O_CREATE == 0:
-		return nil, ufserrors.NewPathError(openFileOp, name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrNotExist)
 	case exists && info.IsDir() && (writable || flag&os.O_TRUNC != 0):
 		// A directory cannot hold the content the caller is about to write, so
 		// it is refused here rather than returned as a handle that fails when
 		// written to. A truncate counts as that write even when the access bits
 		// ask only to read, which is how a local open answers.
 		isADir := fmt.Errorf("%q is a directory, %w", name, fs.ErrInvalid)
-		return nil, ufserrors.NewPathError(openFileOp, name, isADir)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, isADir)
 	}
 
 	if !writable {
@@ -110,11 +108,11 @@ func OpenFile(fsys fs.FS, name string, flag int, perm fs.FileMode) (types.File, 
 
 	if exists && flag&os.O_TRUNC == 0 {
 		keeps := fmt.Errorf("%q is already there and the flags do not truncate it: %w", name, errors.ErrUnsupported)
-		return nil, ufserrors.NewPathError(openFileOp, name, keeps)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, keeps)
 	}
 	cFS, ok := fsys.(types.CreateFileFS)
 	if !ok {
-		return nil, ufserrors.NewUnimplemented(fsys, openFileOp)
+		return nil, ufserrors.NewUnimplemented(fsys, types.OpOpen)
 	}
 	f, err := cFS.Create(name)
 	if err != nil {
@@ -151,7 +149,7 @@ func OpenFileAccess(flag int) (reads, writes bool) {
 func createEmpty(fsys fs.FS, name string) error {
 	cFS, ok := fsys.(types.CreateFileFS)
 	if !ok {
-		return ufserrors.NewUnimplemented(fsys, openFileOp)
+		return ufserrors.NewUnimplemented(fsys, types.OpOpen)
 	}
 	f, err := cFS.Create(name)
 	if err != nil {
@@ -191,28 +189,28 @@ type accessFile struct {
 
 func (f *accessFile) Read(p []byte) (int, error) {
 	if !f.readable {
-		return 0, ufserrors.NewPathError("read", f.name, fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrPermission)
 	}
 	return f.File.Read(p)
 }
 
 func (f *accessFile) ReadAt(p []byte, off int64) (int, error) {
 	if !f.readable {
-		return 0, ufserrors.NewPathError("read", f.name, fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrPermission)
 	}
 	return f.File.ReadAt(p, off)
 }
 
 func (f *accessFile) Write(p []byte) (int, error) {
 	if !f.writable {
-		return 0, ufserrors.NewPathError("write", f.name, fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrPermission)
 	}
 	return f.File.Write(p)
 }
 
 func (f *accessFile) WriteString(s string) (int, error) {
 	if !f.writable {
-		return 0, ufserrors.NewPathError("write", f.name, fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrPermission)
 	}
 	return f.File.WriteString(s)
 }

@@ -28,7 +28,7 @@ var _ types.ChmodFS = (*faultFS)(nil)
 
 // Chmod is [types.ChmodFS].
 func (fsys *faultFS) Chmod(name string, mode fs.FileMode) error {
-	if err := fsys.maybeInjectFault("chmod", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpChmod, name); err != nil {
 		return err
 	}
 	return polyfills.Chmod(fsys.inner, name, mode)

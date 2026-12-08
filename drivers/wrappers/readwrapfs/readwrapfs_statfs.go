@@ -20,11 +20,12 @@ package readwrapfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *readWrapFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	if sfs, ok := fsys.fsys.(fs.StatFS); ok {
@@ -34,7 +35,7 @@ func (fsys *readWrapFS) Stat(name string) (fs.FileInfo, error) {
 }
 
 func (fsys *readWrapFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	if rlfs, ok := fsys.fsys.(fs.ReadLinkFS); ok {

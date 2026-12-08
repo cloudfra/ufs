@@ -18,10 +18,12 @@ package core
 
 import (
 	"path/filepath"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *localFS) GetAbsPath(name string) (string, error) {
-	if err := validLocalPath("absPath", name); err != nil {
+	if err := validLocalPath(types.OpAbsPath, name); err != nil {
 		return "", err
 	}
 	return filepath.Abs(filepath.Join(fsys.osFS.Name(), name))

@@ -20,6 +20,7 @@ package ufs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/globutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -31,7 +32,7 @@ func (fsys *nestFS) Glob(pattern string) ([]string, error) {
 		fsys.mu.RLock()
 		if fsys.closed.Load() {
 			fsys.mu.RUnlock()
-			return nil, ufserrors.NewPathError("glob", pattern, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpGlob, pattern, fs.ErrClosed)
 		}
 		matches, err := cFsys.Glob(pattern)
 		fsys.mu.RUnlock()

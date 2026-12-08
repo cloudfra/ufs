@@ -23,8 +23,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const chtimesOp = "chtimes"
-
 // Chtimes sets the access and modification times of the node at name to atime
 // and mtime, following a symbolic link at name to the node it points at,
 // keeping the contract of [types.ChtimesFS]. A zero time leaves that time alone.
@@ -37,9 +35,9 @@ func Chtimes(fsys fs.FS, name string, atime time.Time, mtime time.Time) error {
 	if cFS, ok := fsys.(types.ChtimesFS); ok {
 		return cFS.Chtimes(name, atime, mtime)
 	}
-	if err := pathutil.ValidateFileName(chtimesOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpChtimes, name); err != nil {
 		return err
 	}
 	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	return ufserrors.NewUnimplemented(fsys, chtimesOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpChtimes)
 }

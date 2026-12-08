@@ -18,10 +18,12 @@ package core
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *localFS) MkdirAll(name string, perm fs.FileMode) error {
-	if err := validLocalPath("mkdir", name); err != nil {
+	if err := validLocalPath(types.OpMkdir, name); err != nil {
 		return err
 	}
 	return fsys.osFS.MkdirAll(name, perm)

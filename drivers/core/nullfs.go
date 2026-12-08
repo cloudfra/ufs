@@ -104,7 +104,7 @@ func (vrd *nullReadDirFile) Stat() (fs.FileInfo, error) {
 }
 
 func (vrd *nullReadDirFile) Read(_ []byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: ".", Err: errors.New("is a directory")}
+	return 0, &fs.PathError{Op: string(types.OpRead), Path: ".", Err: errors.New("is a directory")}
 }
 
 func (vrd *nullReadDirFile) Close() error {
@@ -125,7 +125,7 @@ type nullFS struct {
 }
 
 func (fsys *nullFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	if pathutil.IsDirName(name) {

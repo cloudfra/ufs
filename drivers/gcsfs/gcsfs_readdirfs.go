@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"log/slog"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -27,7 +28,7 @@ import (
 // ReadDir lists through Open, which refuses a closed file system.
 func (fsys *gcsFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if name != pathutil.CwdPath {
-		if err := pathutil.Validate("readdir", name); err != nil {
+		if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 			return nil, err
 		}
 	}
@@ -42,7 +43,7 @@ func (fsys *gcsFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	}()
 	gf := f.(*gcsFile)
 	if !gf.isDir {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrInvalid)
 	}
 	return gf.ReadDir(-1)
 }

@@ -20,14 +20,15 @@ package embedfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *embedFS) ReadLink(name string) (string, error) {
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	// embed.FS contains no symlinks.
-	return "", ufserrors.NewPathError("readlink", name, fs.ErrInvalid)
+	return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrInvalid)
 }

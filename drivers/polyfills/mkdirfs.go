@@ -40,7 +40,7 @@ func Mkdir(fsys fs.FS, name string, perm fs.FileMode) error {
 	if cFS, ok := fsys.(types.MkdirAllFS); ok {
 		return mkdirFromMkdirAllFS(cFS, name, perm)
 	}
-	return ufserrors.NewUnimplemented(fsys, "mkdir")
+	return ufserrors.NewUnimplemented(fsys, types.OpMkdir)
 }
 
 // mkdirFromMkdirAllFS emulates Mkdir with an [types.MkdirAllFS], which would
@@ -51,7 +51,7 @@ func mkdirFromMkdirAllFS(fsys types.MkdirAllFS, name string, perm fs.FileMode) e
 	if isDir(fsys, parentDir) {
 		return fsys.MkdirAll(name, perm)
 	}
-	return ufserrors.NewPathError("mkdir", name, fmt.Errorf("%q must be a directory to create %q", parentDir, name))
+	return ufserrors.NewPathError(types.OpMkdir, name, fmt.Errorf("%q must be a directory to create %q", parentDir, name))
 }
 
 // isDir reports whether name exists in fsys as a directory. Any stat failure,

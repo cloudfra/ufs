@@ -25,7 +25,7 @@ var _ types.ChownFS = (*nestFS)(nil)
 
 // Chown is [types.ChownFS].
 func (fsys *nestFS) Chown(name string, uid int, gid int) error {
-	return fsys.onLeaf("chown", name, func(leaf types.WriteFS, sub string) error {
+	return fsys.onLeaf(types.OpChown, name, func(leaf types.WriteFS, sub string) error {
 		return polyfills.Chown(leaf, sub, uid, gid)
 	})
 }

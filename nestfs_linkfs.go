@@ -33,34 +33,33 @@ var _ types.LinkFS = (*nestFS)(nil)
 // hard links cannot span two: across mounts it reports an *os.LinkError
 // wrapping [errors.ErrUnsupported], as link(2) reports EXDEV.
 func (fsys *nestFS) Link(oldname string, newname string) error {
-	const op = "link"
-	if err := pathutil.ValidateNamePair(op, oldname, newname); err != nil {
+	if err := pathutil.ValidateNamePair(types.OpLink, oldname, newname); err != nil {
 		return err
 	}
 	if fsys.closed.Load() {
-		return ufserrors.NewLinkError(op, oldname, newname, fs.ErrClosed)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, fs.ErrClosed)
 	}
 	src, srcSub, err := fsys.getFSAndSubpath(oldname)
 	if err != nil {
-		return ufserrors.NewLinkError(op, oldname, newname, err)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, err)
 	}
 	dst, dstSub, err := fsys.getFSAndSubpath(newname)
 	if err != nil {
-		return ufserrors.NewLinkError(op, oldname, newname, err)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, err)
 	}
 	if src != dst {
-		return ufserrors.NewLinkError(op, oldname, newname,
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname,
 			fmt.Errorf("the names are in different mounted file systems: %w", errors.ErrUnsupported))
 	}
 	src.mu.RLock()
 	if src.closed.Load() {
 		src.mu.RUnlock()
-		return ufserrors.NewLinkError(op, oldname, newname, fs.ErrClosed)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, fs.ErrClosed)
 	}
 	err = polyfills.Link(src.fsys, srcSub, dstSub)
 	src.mu.RUnlock()
 	if err != nil {
-		return ufserrors.NewLinkError(op, oldname, newname, err)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, err)
 	}
 	return nil
 }

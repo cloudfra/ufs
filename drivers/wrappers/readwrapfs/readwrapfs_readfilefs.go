@@ -20,11 +20,12 @@ package readwrapfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *readWrapFS) ReadFile(name string) ([]byte, error) {
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	if rffs, ok := fsys.fsys.(fs.ReadFileFS); ok {

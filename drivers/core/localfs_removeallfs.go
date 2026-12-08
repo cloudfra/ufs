@@ -16,8 +16,12 @@ package core
 
 // RemoveAll is the [types.RemoveAllFS] half of [types.WriteFS].
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *localFS) RemoveAll(name string) error {
-	if err := validLocalPath("removeall", name); err != nil {
+	if err := validLocalPath(types.OpRemoveAll, name); err != nil {
 		return err
 	}
 	return fsys.osFS.RemoveAll(name)

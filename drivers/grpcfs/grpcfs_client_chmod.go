@@ -27,7 +27,7 @@ var _ types.ChmodFS = (*grpcFS)(nil)
 
 // Chmod changes the mode of name.
 func (fsys *grpcFS) Chmod(name string, mode fs.FileMode) error {
-	return fsys.pathCall("chmod", name, func() error {
+	return fsys.pathCall(types.OpChmod, name, func() error {
 		_, err := fsys.client.Chmod(fsys.ctx, &proto.ChmodRequest{Name: name, Mode: uint32(mode)})
 		return err
 	})

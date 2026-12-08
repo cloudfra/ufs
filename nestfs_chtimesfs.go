@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/cloudfra/ufs/drivers/polyfills"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -31,7 +32,7 @@ import (
 // answered by rewriting the file, which would move its modification time to now
 // and leave its access time where it was.
 func (fsys *nestFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	if err := fsys.validPath("chtimes", name); err != nil {
+	if err := fsys.validPath(types.OpChtimes, name); err != nil {
 		return err
 	}
 	mountFS, subName, err := fsys.getFSAndSubpath(name)
@@ -43,7 +44,7 @@ func (fsys *nestFS) Chtimes(name string, atime time.Time, mtime time.Time) error
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return ufserrors.NewPathError("chtimes", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpChtimes, name, fs.ErrClosed)
 	}
 	err = polyfills.Chtimes(mountFS.fsys, subName, atime, mtime)
 	mountFS.mu.RUnlock()

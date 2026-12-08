@@ -27,15 +27,15 @@ var _ types.ClosestParentFS = (*grpcFS)(nil)
 // ClosestParent returns the closest node at or above name that exists, in one
 // round trip.
 func (fsys *grpcFS) ClosestParent(name string) (string, bool, error) {
-	if err := fsys.closedErr("closestparent", name); err != nil {
+	if err := fsys.closedErr(types.OpClosestParent, name); err != nil {
 		return "", false, err
 	}
-	if err := pathutil.ValidateFileName("closestparent", name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpClosestParent, name); err != nil {
 		return "", false, err
 	}
 	resp, err := fsys.client.ClosestParent(fsys.ctx, &proto.ClosestParentRequest{Name: name})
 	if err != nil {
-		return "", false, pathError("closestparent", name, err)
+		return "", false, pathError(types.OpClosestParent, name, err)
 	}
 	return resp.GetName(), resp.GetIsDir(), nil
 }

@@ -21,6 +21,7 @@ import (
 	"path"
 	"strconv"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/proto"
 )
@@ -99,7 +100,7 @@ func listOffset(token string, parent string) (int, error) {
 	}
 	offset, err := strconv.Atoi(token)
 	if err != nil || offset < 0 {
-		return 0, ufserrors.NewPathError("readdir", parent,
+		return 0, ufserrors.NewPathError(types.OpReadDir, parent,
 			fmt.Errorf("page token %q is not an offset into a directory listing: %w", token, fs.ErrInvalid))
 	}
 	return offset, nil

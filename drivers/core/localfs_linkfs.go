@@ -16,11 +16,15 @@ package core
 
 // Link is [types.LinkFS], which [types.WriteFS] does not ask for: a caller asks for it with a type assertion.
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *localFS) Link(oldname string, newname string) error {
-	if err := validLocalPath("link", oldname); err != nil {
+	if err := validLocalPath(types.OpLink, oldname); err != nil {
 		return err
 	}
-	if err := validLocalPath("link", newname); err != nil {
+	if err := validLocalPath(types.OpLink, newname); err != nil {
 		return err
 	}
 	return fsys.osFS.Link(oldname, newname)

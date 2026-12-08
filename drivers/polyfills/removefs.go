@@ -22,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const removeOp = "remove"
-
 // Remove removes the file or empty directory at name, keeping the contract of
 // [types.RemoveFS].
 //
@@ -48,16 +46,16 @@ func Remove(fsys fs.FS, name string) error {
 	if rFS, ok := fsys.(types.RemoveFS); ok {
 		return rFS.Remove(name)
 	}
-	if err := pathutil.Validate(removeOp, name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
 	if pathutil.IsCwd(name) {
-		return ufserrors.NewPathError(removeOp, name, fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrPermission)
 	}
 	if rFS, ok := fsys.(types.RemoveAllFS); ok {
 		return removeViaRemoveAllFS(fsys, rFS, name)
 	}
-	return ufserrors.NewUnimplemented(fsys, removeOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpRemove)
 }
 
 // removeViaRemoveAllFS emulates Remove with a [types.RemoveAllFS] for a file
@@ -77,7 +75,7 @@ func removeViaRemoveAllFS(fsys fs.FS, wFS types.RemoveAllFS, name string) error 
 		if len(entries) > 0 {
 			// RemoveAll would take the children with it, which is exactly what
 			// Remove promises not to do.
-			return ufserrors.NewPathError(removeOp, name, ufserrors.ErrDirNotEmpty)
+			return ufserrors.NewPathError(types.OpRemove, name, ufserrors.ErrDirNotEmpty)
 		}
 	}
 	return wFS.RemoveAll(name)

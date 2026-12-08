@@ -31,15 +31,15 @@ var _ types.WriteFileFS = (*grpcFS)(nil)
 // created if it does not exist and truncated first, and the parents are not
 // created. A file small enough for one frame is sent in one message.
 func (fsys *grpcFS) WriteFile(name string, content []byte, perm fs.FileMode) error {
-	if err := fsys.closedErr("writefile", name); err != nil {
+	if err := fsys.closedErr(types.OpWriteFile, name); err != nil {
 		return err
 	}
-	if err := pathutil.ValidateFileName("writefile", name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	stream, err := fsys.client.WriteFile(fsys.ctx)
 	if err != nil {
-		return pathError("writefile", name, err)
+		return pathError(types.OpWriteFile, name, err)
 	}
 	first := true
 	for len(content) > 0 || first {
@@ -58,12 +58,12 @@ func (fsys *grpcFS) WriteFile(name string, content []byte, perm fs.FileMode) err
 			first = false
 		}
 		if err := stream.Send(req); err != nil {
-			return pathError("writefile", name, err)
+			return pathError(types.OpWriteFile, name, err)
 		}
 		content = content[n:]
 	}
 	if _, err := stream.CloseAndRecv(); err != nil {
-		return pathError("writefile", name, err)
+		return pathError(types.OpWriteFile, name, err)
 	}
 	return nil
 }

@@ -20,13 +20,14 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *archiveFS) RemoveAll(name string) error {
-	if err := pathutil.Validate("removeall", name); err != nil {
+	if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("removeall", name, fmt.Errorf("archiveFS mounts are read-only, cannot remove %q, %w", name, fs.ErrPermission))
+	return ufserrors.NewPathError(types.OpRemoveAll, name, fmt.Errorf("archiveFS mounts are read-only, cannot remove %q, %w", name, fs.ErrPermission))
 }

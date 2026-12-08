@@ -30,17 +30,17 @@ import (
 // Rename moves the node at oldPath, and every node below it, to newPath,
 // creating missing parent directories of newPath as Create does.
 func (fsys *memFS) Rename(oldPath, newPath string) error {
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	if fsys.isClosed() {
-		return ufserrors.NewLinkError("rename", oldPath, newPath, fs.ErrClosed)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fs.ErrClosed)
 	}
 	fsys.mu.Lock()
 	moved, err := fsys.renameLocked(oldPath, newPath)
 	fsys.mu.Unlock()
 	if err != nil {
-		return ufserrors.NewLinkError("rename", oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 	for _, oldKey := range moved {
 		fsys.notify(types.NotifyRename, oldKey)

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -41,7 +42,7 @@ type AbsPathGetter interface {
 // name, such as one that contains "..", is an error, so that the result is
 // always at or below the root of the file system.
 func AbsPath(fsys any, name string) (string, error) {
-	if err := pathutil.Validate(absPathOp, name); err != nil {
+	if err := pathutil.Validate(types.OpAbsPath, name); err != nil {
 		return "", err
 	}
 	if rfs, ok := fsys.(AbsPathGetter); ok {
@@ -54,9 +55,6 @@ func AbsPath(fsys any, name string) (string, error) {
 	return "", realAbsPathNotSupported(fsys, name)
 }
 
-// absPathOp is the operation reported in errors from [AbsPath].
-const absPathOp = "absPath"
-
 func realAbsPathNotSupported(fsys any, name string) error {
-	return ufserrors.NewPathError(absPathOp, name, fmt.Errorf("%q is not accessible outside of the virtual file system, %q", name, fsys))
+	return ufserrors.NewPathError(types.OpAbsPath, name, fmt.Errorf("%q is not accessible outside of the virtual file system, %q", name, fsys))
 }

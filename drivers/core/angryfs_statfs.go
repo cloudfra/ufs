@@ -19,20 +19,21 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *angryFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
-	return nil, ufserrors.NewPathError("stat", name, errAngry)
+	return nil, ufserrors.NewPathError(types.OpStat, name, errAngry)
 }
 
 func (fsys *angryFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
-	return nil, ufserrors.NewPathError("lstat", name, errAngry)
+	return nil, ufserrors.NewPathError(types.OpLstat, name, errAngry)
 }

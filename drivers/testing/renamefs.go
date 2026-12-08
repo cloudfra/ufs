@@ -297,8 +297,8 @@ func renameInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) renameInva
 		for _, name := range invalidPaths {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				ufsTesting.AssertInvalidPathError(t, name, fsys.Rename(name, "r/d.txt"), "rename")
-				ufsTesting.AssertInvalidPathError(t, name, fsys.Rename("r/c.txt", name), "rename")
+				ufsTesting.AssertInvalidPathError(t, name, fsys.Rename(name, "r/d.txt"), types.OpRename)
+				ufsTesting.AssertInvalidPathError(t, name, fsys.Rename("r/c.txt", name), types.OpRename)
 			})
 		}
 	})

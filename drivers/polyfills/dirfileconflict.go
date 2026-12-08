@@ -29,7 +29,7 @@ import (
 // reports at or above name. The returned [*fs.PathError] names the blocking
 // node and wraps [fs.ErrInvalid] where a directory stands or [fs.ErrExist]
 // where a regular file stands.
-func CheckDirFileConflict(fsys fs.FS, op, name string, isDir bool) error {
+func CheckDirFileConflict(fsys fs.FS, op types.OpType, name string, isDir bool) error {
 	closest, closestIsDir, err := getClosestParent(fsys, name)
 	if err != nil {
 		return nil
@@ -77,6 +77,6 @@ func getClosestParent(fsys fs.FS, name string) (string, bool, error) {
 }
 
 // underFileError reports that file blocks name being created at or below it.
-func underFileError(op, name, file string) error {
+func underFileError(op types.OpType, name, file string) error {
 	return ufserrors.NewPathError(op, name, fmt.Errorf("%q is not a directory: %w", file, fs.ErrExist))
 }

@@ -19,6 +19,7 @@ package faultfs
 // system has no Rename.
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/ops"
 )
@@ -26,10 +27,10 @@ import (
 // Rename injects a fault for oldPath and then renames with [ops.Rename], which
 // copies and removes when the wrapped file system has no Rename.
 func (fsys *faultFS) Rename(oldPath, newPath string) error {
-	if err := pathutil.Validate("rename", newPath); err != nil {
+	if err := pathutil.Validate(types.OpRename, newPath); err != nil {
 		return err
 	}
-	if err := fsys.maybeInjectFault("rename", oldPath); err != nil {
+	if err := fsys.maybeInjectFault(types.OpRename, oldPath); err != nil {
 		return err
 	}
 	return ops.Rename(fsys.inner, oldPath, newPath)

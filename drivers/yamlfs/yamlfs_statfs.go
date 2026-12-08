@@ -20,17 +20,18 @@ package yamlfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *yamlFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	entry, err := fsys.lookup(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("stat", name, err)
+		return nil, ufserrors.NewPathError(types.OpStat, name, err)
 	}
 	return entry.info, nil
 }
@@ -38,5 +39,5 @@ func (fsys *yamlFS) Stat(name string) (fs.FileInfo, error) {
 func (fsys *yamlFS) Lstat(name string) (fs.FileInfo, error) {
 	// A document holds no symbolic links, so Lstat is identical to Stat.
 	info, err := fsys.Stat(name)
-	return ufserrors.ChangePathErrorOp(info, err, "lstat")
+	return ufserrors.ChangePathErrorOp(info, err, types.OpLstat)
 }

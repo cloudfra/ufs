@@ -70,11 +70,11 @@ func (dir *hiddenDirHandle) ReadDir(count int) ([]fs.DirEntry, error) {
 }
 
 func (fsys *keyGuardFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := pathutil.Validate("readdir", name); err != nil {
+	if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	if fsys.hiding() && fsys.protected(name) {
-		return nil, fsys.denied("readdir", name)
+		return nil, fsys.denied(types.OpReadDir, name)
 	}
 
 	entries, err := fsys.inner.ReadDir(name)

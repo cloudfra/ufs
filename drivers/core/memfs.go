@@ -182,7 +182,7 @@ type memOpenFile struct {
 // #548 still holds open. A closed handle is refused first, because a closed
 // handle of any mode answers with [fs.ErrClosed] rather than claiming the mode
 // was the reason.
-func (f *memOpenFile) checkRead(op string) error {
+func (f *memOpenFile) checkRead(op types.OpType) error {
 	if f.Closed() {
 		return ufserrors.NewPathError(op, f.Path(), fs.ErrClosed)
 	}
@@ -198,10 +198,10 @@ func (f *memOpenFile) checkRead(op string) error {
 // the mode for the same reason.
 func (f *memOpenFile) checkWrite() error {
 	if f.Closed() {
-		return ufserrors.NewPathError("write", f.Path(), fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpWrite, f.Path(), fs.ErrClosed)
 	}
 	if !f.writes {
-		return ufserrors.NewPathError("write", f.Path(), fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpWrite, f.Path(), fs.ErrPermission)
 	}
 	if f.appends {
 		if _, err := f.Seek(0, io.SeekEnd); err != nil {
@@ -212,7 +212,7 @@ func (f *memOpenFile) checkWrite() error {
 }
 
 func (f *memOpenFile) Read(p []byte) (int, error) {
-	if err := f.checkRead("read"); err != nil {
+	if err := f.checkRead(types.OpRead); err != nil {
 		return 0, err
 	}
 	return f.memFile.Read(p)
@@ -221,7 +221,7 @@ func (f *memOpenFile) Read(p []byte) (int, error) {
 // ReadAt reports the read operation, the name package os gives a failed read
 // through any method of an open file.
 func (f *memOpenFile) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.checkRead("read"); err != nil {
+	if err := f.checkRead(types.OpRead); err != nil {
 		return 0, err
 	}
 	return f.memFile.ReadAt(p, off)
@@ -249,7 +249,7 @@ func (f *memOpenFile) WriteString(s string) (int, error) {
 // stays in the file system.
 func (f *memOpenFile) Close() error {
 	if f.Closed() {
-		return ufserrors.NewPathError("close", f.Path(), fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpClose, f.Path(), fs.ErrClosed)
 	}
 	return f.memFile.Close()
 }
@@ -270,7 +270,7 @@ func (d *memDirFile) Stat() (fs.FileInfo, error) {
 }
 
 func (d *memDirFile) Read([]byte) (int, error) {
-	return 0, &fs.PathError{Op: "read", Path: d.path, Err: fmt.Errorf("is a directory")}
+	return 0, &fs.PathError{Op: string(types.OpRead), Path: d.path, Err: fmt.Errorf("is a directory")}
 }
 
 func (d *memDirFile) Close() error {
@@ -301,12 +301,12 @@ func (fsys *memFS) isClosed() bool {
 
 func (fsys *memFS) Open(name string) (fs.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	if name == pathutil.CwdPath {
 		return fsys.openDir(pathutil.CwdPath)
 	}
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -318,7 +318,7 @@ func (fsys *memFS) Open(name string) (fs.File, error) {
 	node, ok := fsys.nodes[name]
 	if !ok {
 		fsys.mu.RUnlock()
-		return nil, ufserrors.NewPathError("open", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrNotExist)
 	}
 	if node.isDir {
 		fsys.mu.RUnlock()

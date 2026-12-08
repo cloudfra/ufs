@@ -22,7 +22,7 @@ import (
 )
 
 func (fsys *nullFS) Create(name string) (types.File, error) {
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 

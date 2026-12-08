@@ -19,10 +19,12 @@ package faultfs
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *faultFS) MkdirAll(name string, perm fs.FileMode) error {
-	if err := fsys.maybeInjectFault("mkdir", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpMkdir, name); err != nil {
 		return err
 	}
 	return fsys.inner.MkdirAll(name, perm)

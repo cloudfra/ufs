@@ -31,6 +31,7 @@ import (
 
 	"github.com/mholt/archives"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -178,7 +179,7 @@ func (fsys *archiveFS) isClosed() bool {
 // [fs.ErrClosed].
 func (fsys *archiveFS) Open(name string) (fs.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	if fsys.isIndexed.Load() {
 		return snapshotDir(fsys.fsys.Open(name))
@@ -261,7 +262,7 @@ func (dir *snapshotDirFileHandle) ReadDir(n int) ([]fs.DirEntry, error) {
 // stream just to read metadata. A closed file system reports [fs.ErrClosed].
 func (fsys *archiveFS) Stat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	return fs.Stat(fsys.fsys, name)
 }
@@ -278,7 +279,7 @@ func (fsys *archiveFS) Stat(name string) (fs.FileInfo, error) {
 // system reports [fs.ErrClosed].
 func (fsys *archiveFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 	}
 	entries, err := fs.ReadDir(fsys.fsys, name)
 	if err != nil {
@@ -286,7 +287,7 @@ func (fsys *archiveFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	}
 	if len(entries) == 0 {
 		if _, err := fsys.Stat(name); err != nil {
-			return nil, ufserrors.NewPathError("readdir", name, fs.ErrNotExist)
+			return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrNotExist)
 		}
 	}
 	return entries, nil

@@ -17,10 +17,11 @@ package core
 // Rename is [types.RenameFS].
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 // Rename discards the rename, as nullFS discards every write.
 func (fsys *nullFS) Rename(oldPath, newPath string) error {
-	return pathutil.ValidateRename(oldPath, newPath)
+	return pathutil.ValidateRename(types.OpRename, oldPath, newPath)
 }

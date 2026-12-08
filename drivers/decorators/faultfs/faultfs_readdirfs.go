@@ -19,10 +19,12 @@ package faultfs
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *faultFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := fsys.maybeInjectFault("readdir", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.ReadDir(name)

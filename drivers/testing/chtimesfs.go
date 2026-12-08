@@ -329,7 +329,7 @@ func chtimesInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) chtimesIn
 		for _, name := range invalidPaths {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				ufsTesting.AssertInvalidPathError(t, name, fsys.Chtimes(name, time.Time{}, chtimesOld), "chtimes")
+				ufsTesting.AssertInvalidPathError(t, name, fsys.Chtimes(name, time.Time{}, chtimesOld), types.OpChtimes)
 			})
 		}
 	})

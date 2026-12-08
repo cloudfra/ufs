@@ -114,7 +114,7 @@ func (f *gcsFile) Stat() (fs.FileInfo, error) {
 
 func (f *gcsFile) Read(p []byte) (int, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("read", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrInvalid)
 	}
 	if len(f.content) == 0 {
 		return 0, io.EOF
@@ -129,7 +129,7 @@ func (f *gcsFile) Read(p []byte) (int, error) {
 
 func (f *gcsFile) ReadAt(p []byte, off int64) (int, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("readat", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpReadAt, f.name, fs.ErrInvalid)
 	}
 	if off >= int64(len(f.content)) {
 		return 0, io.EOF
@@ -147,14 +147,14 @@ func (f *gcsFile) Write(p []byte) (int, error) {
 
 func (f *gcsFile) WriteString(s string) (int, error) {
 	if f.writer == nil {
-		return 0, ufserrors.NewPathError("write", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrInvalid)
 	}
 	return f.writer.Write([]byte(s))
 }
 
 func (f *gcsFile) Seek(offset int64, whence int) (int64, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("seek", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fs.ErrInvalid)
 	}
 	switch whence {
 	case io.SeekStart:
@@ -164,12 +164,12 @@ func (f *gcsFile) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekEnd:
 		f.offset = int64(len(f.content)) + offset
 	default:
-		return 0, ufserrors.NewPathError("seek", f.name, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
 	}
 	if f.offset < 0 {
 		computed := f.offset
 		f.offset = 0
-		return 0, ufserrors.NewPathError("seek", f.name, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, computed, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, computed, fs.ErrInvalid))
 	}
 	return f.offset, nil
 }
@@ -185,7 +185,7 @@ func (f *gcsFile) Close() error {
 
 func (f *gcsFile) ReadDir(n int) ([]fs.DirEntry, error) {
 	if !f.isDir {
-		return nil, ufserrors.NewPathError("readdirent", f.name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDirEntry, f.name, fs.ErrInvalid)
 	}
 	all := f.dirEntries
 	if f.dirOffset >= len(all) {
@@ -207,7 +207,7 @@ func (f *gcsFile) ReadDir(n int) ([]fs.DirEntry, error) {
 
 func (f *gcsFile) Readdir(n int) ([]fs.FileInfo, error) {
 	if !f.isDir {
-		return nil, ufserrors.NewPathError("readdir", f.name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDir, f.name, fs.ErrInvalid)
 	}
 	entries, err := f.ReadDir(n)
 	if err != nil {
@@ -228,12 +228,12 @@ func (f *gcsFile) Readdir(n int) ([]fs.FileInfo, error) {
 // the objects under a prefix. A closed file system reports [fs.ErrClosed].
 func (fsys *gcsFS) Open(name string) (fs.File, error) {
 	if name != pathutil.CwdPath {
-		if err := pathutil.Validate("open", name); err != nil {
+		if err := pathutil.Validate(types.OpOpen, name); err != nil {
 			return nil, err
 		}
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	return fsys.openObject(name)
 }
@@ -244,7 +244,7 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	if name == pathutil.CwdPath {
 		entries, err := fsys.listDir("")
 		if err != nil {
-			return nil, ufserrors.NewPathError("open", pathutil.CwdPath, err)
+			return nil, ufserrors.NewPathError(types.OpOpen, pathutil.CwdPath, err)
 		}
 		return &gcsFile{
 			name:       pathutil.CwdPath,
@@ -263,12 +263,12 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	if err == nil {
 		rc, err := bkt.Object(objPath).NewReader(fsys.ctx)
 		if err != nil {
-			return nil, ufserrors.NewPathError("open", name, err)
+			return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 		}
 		content, err := io.ReadAll(rc)
 		closeErr := rc.Close()
 		if err != nil || closeErr != nil {
-			return nil, ufserrors.Join(ufserrors.NewPathError("open", name, err), closeErr)
+			return nil, ufserrors.Join(ufserrors.NewPathError(types.OpOpen, name, err), closeErr)
 		}
 		return &gcsFile{
 			name:    name,
@@ -280,16 +280,16 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 		}, nil
 	}
 	if !errors.Is(err, storage.ErrObjectNotExist) {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 
 	// Not a file — check if it's a virtual directory (has objects under it).
 	entries, err := fsys.listDir(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 	if len(entries) == 0 {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrNotExist)
 	}
 	return &gcsFile{
 		name:       name,
@@ -394,7 +394,7 @@ func NewWithClient(ctx context.Context, gcsClient *storage.Client, name string) 
 }
 
 func makeGCSFSWithClient(ctx context.Context, gcsClient *storage.Client, name string) (*gcsFS, error) {
-	bucket, objectDir, err := parseGCSPath(name, "init")
+	bucket, objectDir, err := parseGCSPath(name, types.OpInit)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +437,7 @@ func gcsJoin(parts ...string) string {
 	return prefix + path
 }
 
-func parseGCSPath(p string, op string) (string, string, error) {
+func parseGCSPath(p string, op types.OpType) (string, string, error) {
 	raw := p
 	// Strip query string before parsing bucket/prefix.
 	if idx := strings.IndexByte(p, '?'); idx >= 0 {

@@ -21,6 +21,7 @@ import (
 	"io"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -50,13 +51,13 @@ func (d *grpcDir) Stat() (fs.FileInfo, error) {
 // Read is refused: a directory has no content to read, which is the answer the
 // file systems behind this service give for the same call.
 func (d *grpcDir) Read([]byte) (int, error) {
-	return 0, ufserrors.NewPathError("read", d.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpRead, d.name, fs.ErrInvalid)
 }
 
 // Seek is refused for the same reason Read is; a directory is walked from the
 // front, in the order the server answered it.
 func (d *grpcDir) Seek(int64, int) (int64, error) {
-	return 0, ufserrors.NewPathError("seek", d.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpSeek, d.name, fs.ErrInvalid)
 }
 
 // ReadDir returns the children of the directory, from where the last call of

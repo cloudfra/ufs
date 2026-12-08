@@ -30,13 +30,13 @@ import (
 
 func (fsys *boltFS) Remove(name string) error {
 	if fsys.isClosed() {
-		return ufserrors.NewPathError("remove", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
 	if name == pathutil.CwdPath {
-		return ufserrors.NewPathError("remove", name, fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrPermission)
 	}
 	err := fsys.update(func(tx *bolt.Tx) error {
 		bkt, key, err := lookupParent(tx, name)
@@ -55,7 +55,7 @@ func (fsys *boltFS) Remove(name string) error {
 		return bkt.Delete(key)
 	})
 	if err != nil {
-		return ufserrors.NewPathError("remove", name, err)
+		return ufserrors.NewPathError(types.OpRemove, name, err)
 	}
 	fsys.notify(types.NotifyRemove, name)
 	return nil

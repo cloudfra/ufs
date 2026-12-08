@@ -22,6 +22,7 @@ import (
 	"path"
 
 	"cloud.google.com/go/storage"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -29,11 +30,11 @@ import (
 // Remove deletes one object, after a listing proves the name has no children.
 // A closed file system reports [fs.ErrClosed].
 func (fsys *gcsFS) Remove(name string) error {
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
 	if fsys.closed.Load() {
-		return ufserrors.NewPathError("remove", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrClosed)
 	}
 	return fsys.removeObject(name)
 }
@@ -47,17 +48,17 @@ func (fsys *gcsFS) removeObject(name string) error {
 	// If there are virtual-directory children, refuse (non-empty directory).
 	entries, err := fsys.listDir(name)
 	if err != nil {
-		return ufserrors.NewPathError("remove", name, err)
+		return ufserrors.NewPathError(types.OpRemove, name, err)
 	}
 	if len(entries) > 0 {
-		return ufserrors.NewPathError("remove", name, ufserrors.ErrDirNotEmpty)
+		return ufserrors.NewPathError(types.OpRemove, name, ufserrors.ErrDirNotEmpty)
 	}
 
 	if err := bkt.Object(objPath).Delete(fsys.ctx); err != nil {
 		if errors.Is(err, storage.ErrObjectNotExist) {
-			return ufserrors.NewPathError("remove", name, fs.ErrNotExist)
+			return ufserrors.NewPathError(types.OpRemove, name, fs.ErrNotExist)
 		}
-		return ufserrors.NewPathError("remove", name, err)
+		return ufserrors.NewPathError(types.OpRemove, name, err)
 	}
 	return nil
 }

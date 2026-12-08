@@ -327,14 +327,14 @@ var dirFileConflictCases = []struct {
 	name    string
 	op      func(fsys types.WriteFS) error
 	wantErr error
-	wantOp  string
+	wantOp  types.OpType
 }{
-	{name: "create_on_dir", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/sub"); return err }, wantErr: fs.ErrInvalid, wantOp: "create"},
-	{name: "create_on_root", op: func(fsys types.WriteFS) error { _, err := fsys.Create(pathutil.CwdPath); return err }, wantErr: fs.ErrInvalid, wantOp: "create"},
-	{name: "create_under_file", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/file/x"); return err }, wantErr: fs.ErrExist, wantOp: "create"},
-	{name: "create_deep_under_file", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/file/x/y"); return err }, wantErr: fs.ErrExist, wantOp: "create"},
-	{name: "mkdirall_on_file", op: func(fsys types.WriteFS) error { return fsys.MkdirAll("dir/file", fs.ModePerm) }, wantErr: fs.ErrExist, wantOp: "mkdir"},
-	{name: "mkdirall_under_file", op: func(fsys types.WriteFS) error { return fsys.MkdirAll("dir/file/x/y", fs.ModePerm) }, wantErr: fs.ErrExist, wantOp: "mkdir"},
+	{name: "create_on_dir", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/sub"); return err }, wantErr: fs.ErrInvalid, wantOp: types.OpCreate},
+	{name: "create_on_root", op: func(fsys types.WriteFS) error { _, err := fsys.Create(pathutil.CwdPath); return err }, wantErr: fs.ErrInvalid, wantOp: types.OpCreate},
+	{name: "create_under_file", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/file/x"); return err }, wantErr: fs.ErrExist, wantOp: types.OpCreate},
+	{name: "create_deep_under_file", op: func(fsys types.WriteFS) error { _, err := fsys.Create("dir/file/x/y"); return err }, wantErr: fs.ErrExist, wantOp: types.OpCreate},
+	{name: "mkdirall_on_file", op: func(fsys types.WriteFS) error { return fsys.MkdirAll("dir/file", fs.ModePerm) }, wantErr: fs.ErrExist, wantOp: types.OpMkdir},
+	{name: "mkdirall_under_file", op: func(fsys types.WriteFS) error { return fsys.MkdirAll("dir/file/x/y", fs.ModePerm) }, wantErr: fs.ErrExist, wantOp: types.OpMkdir},
 }
 
 // newDirFileConflictFS returns a file system from createFS containing the
@@ -491,27 +491,27 @@ func mkdirForTest(tb testing.TB, fsys types.MkdirAllFS, dirs ...string) {
 func InvalidPathsForWriteFS(t *testing.T, _ Args, createFS func(*testing.T) types.WriteFS) {
 	tests := []struct {
 		name   string
-		wantOp string
+		wantOp types.OpType
 		op     func(fsys types.WriteFS, path string) error
 	}{
 		{
 			name:   "Create",
-			wantOp: "create",
+			wantOp: types.OpCreate,
 			op:     func(fsys types.WriteFS, path string) error { _, err := fsys.Create(path); return err },
 		},
 		{
 			name:   "MkdirAll",
-			wantOp: "mkdir",
+			wantOp: types.OpMkdir,
 			op:     func(fsys types.WriteFS, path string) error { return fsys.MkdirAll(path, fs.ModePerm) },
 		},
 		{
 			name:   "Remove",
-			wantOp: "remove",
+			wantOp: types.OpRemove,
 			op:     func(fsys types.WriteFS, path string) error { return fsys.Remove(path) },
 		},
 		{
 			name:   "RemoveAll",
-			wantOp: "removeall",
+			wantOp: types.OpRemoveAll,
 			op:     func(fsys types.WriteFS, path string) error { return fsys.RemoveAll(path) },
 		},
 	}

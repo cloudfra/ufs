@@ -15,7 +15,9 @@
 //go:build !aix && !wasip1
 
 // Package gitfs provides a read-only ufs file system with the contents of a
-// git repository, cloned into a temporary directory when it is opened.
+// git repository, cloned into a temporary directory when it is opened. Every
+// write is refused with fs.ErrPermission: the clone is deleted when the file
+// system is closed, so nothing written to it could reach the repository.
 // Importing it registers URIs ending in ".git" with [ufs.New]:
 //
 //	import _ "github.com/cloudfra/ufs/drivers/gitfs"
@@ -27,12 +29,16 @@ package gitfs
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"net/url"
 	"path/filepath"
 	"strings"
 
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/core"
+	"github.com/cloudfra/ufs/drivers/decorators/readonlyfs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/drivers/uri"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/go-git/go-git/v6"
@@ -40,7 +46,7 @@ import (
 )
 
 func init() {
-	ufs.Register(ufs.NewDriver("git", New, isGitFSUri, 1, true, true))
+	ufs.Register(ufs.NewDriver("git", New, isGitFSUri, 1, true, false))
 }
 
 // prepareGitDirectory clones the repository gitURL into the directory name.
@@ -82,17 +88,67 @@ func prepareGitDirectory(ctx context.Context, name string, gitURL string) error 
 	return nil
 }
 
-// New returns a file system with the contents of the git repository name,
-// which must end in ".git". The repository is cloned into a temporary
+// New returns a read-only file system with the contents of the git repository
+// name, which must end in ".git". The repository is cloned into a temporary
 // directory that is removed when the file system is closed.
+//
+// Every write is refused with [fs.ErrPermission], as the package doc
+// promises. The clone is scratch space that Close deletes and nothing in it
+// ever reaches the repository, so a write it accepted would be lost without a
+// word; a caller that wants a writable copy copies the content out.
 func New(ctx context.Context, name string) (types.WriteFS, error) {
 	if !isGitFSUri(name) {
 		return nil, fmt.Errorf("%q is not a valid git repository", name)
 	}
 
-	return core.NewTempMountFS(ctx, name, func(tempDir string) error {
+	clone, err := core.NewTempMountFS(ctx, name, func(tempDir string) error {
 		return prepareGitDirectory(ctx, tempDir, name)
 	})
+	if err != nil {
+		return nil, err
+	}
+	view, ok := readonlyfs.New(clone).(readOnlyView)
+	if !ok {
+		return nil, ufserrors.Join(fmt.Errorf("the read-only view of %q does not refuse OpenFile and Rename", name), clone.Close())
+	}
+	return &gitFS{readOnlyView: view, clone: clone}, nil
+}
+
+// readOnlyView is the part of the read-only view that gitFS answers with:
+// the read and write surface, every write refused, including the two writes
+// beyond types.WriteFS that a caller asks for by type assertion.
+type readOnlyView interface {
+	types.WriteFS
+	types.OpenFileFS
+	types.RenameFS
+}
+
+// gitFS is the read-only view of a cloned repository. It answers with the
+// view's methods, which refuse every write, but reports its own URI and
+// identity: the view would record itself as a decorator in the URI, where a
+// read-only driver marks itself with ufs.ro=true as archiveFS and embedFS do,
+// and the view compares the file system it wraps, which is the clone.
+type gitFS struct {
+	readOnlyView
+	clone types.WriteFS
+}
+
+// URI reports the address of the repository, marked read-only.
+func (fsys *gitFS) URI() (*url.URL, error) {
+	u, err := fsys.clone.URI()
+	if err != nil || u == nil {
+		return u, err
+	}
+	return uri.AddParameter(u, "ufs.ro", "true")
+}
+
+// IsSame reports whether other is this file system, or a gitfs file system
+// over the same clone.
+func (fsys *gitFS) IsSame(other fs.FS) bool {
+	if o, ok := types.InnermostFS(other).(*gitFS); ok {
+		return o == fsys || fsys.clone.IsSame(o.clone)
+	}
+	return other == fs.FS(fsys)
 }
 
 func cloneOptions(filePath string) []*git.CloneOptions {

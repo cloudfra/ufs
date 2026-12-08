@@ -27,27 +27,31 @@ import (
 	"github.com/cloudfra/ufs/internal/osutil"
 )
 
+// TestGitFSDriver runs the read-only conformance suite: gitfs refuses every
+// write (#560), so it is held to the read suites and the refusals. The source
+// repository is built once for the whole run rather than once per fixture, and
+// each fixture clones it, which is the part of New under test.
 func TestGitFSDriver(t *testing.T) {
-	ufsdriversTesting.FS(t, ufsdriversTesting.Args{Bucket: true}, func(t *testing.T) types.SimpleFS {
-		srcDir, err := osutil.MkdirTemp("", "gitfssrc*.git")
-		if err != nil {
-			t.Fatal(err)
+	srcDir, err := osutil.MkdirTemp("", "gitfssrc*.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := osutil.RemoveAll(srcDir); err != nil {
+			t.Errorf("osutil.RemoveAll(%q) = %v", srcDir, err)
 		}
-		defer func() {
-			if err := osutil.RemoveAll(srcDir); err != nil {
-				t.Errorf("osutil.RemoveAll(%q) = %v", srcDir, err)
-			}
-		}()
+	})
+	if err := initTestGitRepo(t, srcDir, map[string]string{
+		"hello.txt":     "hello world",
+		"readme.md":     "# Test Repo",
+		"docs/guide.md": "a nested file",
+	}); err != nil {
+		t.Fatalf("initTestGitRepo: %v", err)
+	}
+	// Use a file:// URI so String() reports a URI rather than a bare path.
+	srcURI := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(srcDir), "/")}).String()
 
-		if err := initTestGitRepo(t, srcDir, map[string]string{
-			"hello.txt": "hello world",
-			"readme.md": "# Test Repo",
-		}); err != nil {
-			t.Fatalf("initTestGitRepo: %v", err)
-		}
-
-		// Use a file:// URI so String() reports a URI rather than a bare path.
-		srcURI := (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(srcDir), "/")}).String()
+	ufsdriversTesting.FS(t, ufsdriversTesting.Args{ReadOnly: true, Bucket: true}, func(t *testing.T) types.SimpleFS {
 		fsys, err := New(t.Context(), srcURI)
 		if err != nil {
 			t.Fatalf("cannot create gitFS %q, %s", srcURI, err)

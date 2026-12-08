@@ -20,6 +20,12 @@
 //
 //	import _ "github.com/cloudfra/ufs/drivers/gitfs"
 //
+// A repository reached over the network (https://, http://, ssh:// or git://)
+// is cloned only from a public address: connections and redirects to the
+// loopback interface, a private network or a link-local address such as a
+// cloud metadata endpoint are refused, as they are for an archive download. A
+// local path or file:// URI is cloned as it is.
+//
 // The driver is unavailable on GOOS=aix and GOOS=wasip1, where go-git does
 // not build; there, these URIs are not matched.
 package gitfs
@@ -33,10 +39,12 @@ import (
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/core"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/httputil"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/client"
 )
 
 func init() {
@@ -96,18 +104,36 @@ func New(ctx context.Context, name string) (types.WriteFS, error) {
 }
 
 func cloneOptions(filePath string) []*git.CloneOptions {
+	network := networkOptions()
 	return []*git.CloneOptions{
 		{
-			URL:          filePath,
-			Depth:        1,
-			SingleBranch: true,
+			URL:           filePath,
+			Depth:         1,
+			SingleBranch:  true,
+			ClientOptions: network,
 		},
 		{
 			URL:           filePath,
 			Depth:         1,
 			SingleBranch:  true,
 			ReferenceName: plumbing.NewBranchReferenceName("main"),
+			ClientOptions: network,
 		},
+	}
+}
+
+// networkOptions holds a clone to public addresses, with the same guard an
+// archive download goes through ([httputil.RestrictedDialer]): a repository
+// named by a URI must not turn ufs into a way to reach the loopback interface,
+// a private network or a cloud metadata endpoint. The http and https
+// transports use the restricted client, which also checks every redirect, and
+// the ssh and git:// transports dial through the restricted dialer. A local
+// path or file:// URI is not dialed and is not affected, as a local archive is
+// not.
+func networkOptions() []client.Option {
+	return []client.Option{
+		client.WithHTTPClient(httputil.NewRestrictedClient(0)),
+		client.WithDialer(httputil.RestrictedDialer().DialContext),
 	}
 }
 

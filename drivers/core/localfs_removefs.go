@@ -24,5 +24,8 @@ func (fsys *localFS) Remove(name string) error {
 	if err := validLocalPath(types.OpRemove, name); err != nil {
 		return err
 	}
+	if fsys.opts.trash {
+		return fsys.trashRemove(types.OpRemove, name)
+	}
 	return fsys.osFS.Remove(name)
 }

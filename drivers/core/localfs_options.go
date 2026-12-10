@@ -30,11 +30,49 @@ const (
 	// trashParam makes Remove and RemoveAll move the entry into the operating
 	// system's trash can instead of unlinking it.
 	trashParam = "ufs.localfs.trash"
+	// trashUnavailableParam says what a delete does where there is no trash can
+	// for the entry, which is the choice trashParam on its own cannot make:
+	// "error" reports the delete as failed and keeps the entry, "delete"
+	// unlinks it.
+	trashUnavailableParam = "ufs.localfs.trashUnavailable"
 )
+
+// trashOnUnavailable is what a delete does where the trash cannot take the
+// entry.
+type trashOnUnavailable uint8
+
+const (
+	// trashOnUnavailableError is the default: the delete reports an error and
+	// leaves the entry where it is, because a caller that asked for the trash
+	// asked for the entry to stay recoverable.
+	trashOnUnavailableError trashOnUnavailable = iota
+	// trashOnUnavailableDelete unlinks the entry, the way a file system opened
+	// without trashParam does.
+	trashOnUnavailableDelete
+)
+
+// trashOnUnavailableNames maps each value trashUnavailableParam takes to the
+// choice it names.
+var trashOnUnavailableNames = map[string]trashOnUnavailable{
+	"error":  trashOnUnavailableError,
+	"delete": trashOnUnavailableDelete,
+}
+
+// String returns the value that writes the choice back, so the options of a
+// file system can be reported as a URI and opened again.
+func (choice trashOnUnavailable) String() string {
+	if choice == trashOnUnavailableDelete {
+		return "delete"
+	}
+	return "error"
+}
 
 // localFSOptions are the options that a file: URI sets.
 type localFSOptions struct {
 	trash bool
+	// trashUnavailable is what to do where the trash cannot take an entry. Its
+	// zero value is the choice that reports an error.
+	trashUnavailable trashOnUnavailable
 }
 
 // localFSBoolParams maps each bool parameter to its field of localFSOptions.
@@ -43,14 +81,15 @@ var localFSBoolParams = map[string]func(*localFSOptions) *bool{
 }
 
 // localFSParams lists the parameters of localFS for uri.RemoveParameter to
-// claim, which it takes from the parameter names of localFSBoolParams.
-var localFSParams = slices.Sorted(maps.Keys(localFSBoolParams))
+// claim: the bool ones come from localFSBoolParams and the rest are named here.
+var localFSParams = append(slices.Sorted(maps.Keys(localFSBoolParams)), trashUnavailableParam)
 
 // parseLocalFSOptions takes the parameters of localFS out of the file URI name
 // with uri.RemoveParameter, the way the base package takes ufs.ro and
 // ufs.options out of a name, and returns the name with them gone and the options
 // they set. A parameter written without a value ("?ufs.localfs.trash") reads as
-// switched on, which is the rule uri.RemoveParameter states.
+// switched on, which is the rule uri.RemoveParameter states; a parameter naming
+// a choice rather than a switch has to say which one.
 //
 // A parameter left in the name is an error rather than part of the path: the
 // base package turns an un-prefixed query parameter into a mount point before a
@@ -61,13 +100,22 @@ func parseLocalFSOptions(name string) (reduced string, opts localFSOptions, err 
 		return name, opts, fmt.Errorf("%w, %w", err, fs.ErrInvalid)
 	}
 	for param, value := range claimed {
-		// A parameter that uri.RemoveParameter claimed is one of
-		// localFSParams, which comes from localFSBoolParams.
-		set, err := strconv.ParseBool(value)
-		if err != nil {
-			return name, opts, fmt.Errorf("parameter %s=%q is not a bool, %w", param, value, fs.ErrInvalid)
+		if field, ok := localFSBoolParams[param]; ok {
+			set, err := strconv.ParseBool(value)
+			if err != nil {
+				return name, opts, fmt.Errorf("parameter %s=%q is not a bool, %w", param, value, fs.ErrInvalid)
+			}
+			*field(&opts) = set
+			continue
 		}
-		*localFSBoolParams[param](&opts) = set
+		// Every parameter left is one of localFSParams, which holds a parameter
+		// naming a choice in place of a switch.
+		choice, ok := trashOnUnavailableNames[value]
+		if !ok {
+			return name, opts, fmt.Errorf("parameter %s=%q is not one of %s, %w",
+				param, value, strings.Join(slices.Sorted(maps.Keys(trashOnUnavailableNames)), " or "), fs.ErrInvalid)
+		}
+		opts.trashUnavailable = choice
 	}
 	if _, unknown, ok := strings.Cut(reduced, "?"); ok {
 		return name, opts, fmt.Errorf("unknown parameters %q, only ufs. parameters are accepted, %w", unknown, fs.ErrInvalid)
@@ -83,6 +131,9 @@ func (opts localFSOptions) query() string {
 		if *field(&opts) {
 			query.Set(key, "true")
 		}
+	}
+	if opts.trashUnavailable != trashOnUnavailableError {
+		query.Set(trashUnavailableParam, opts.trashUnavailable.String())
 	}
 	return query.Encode()
 }

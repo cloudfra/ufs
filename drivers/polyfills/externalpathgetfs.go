@@ -20,18 +20,36 @@ import (
 	"github.com/cloudfra/ufs/drivers/types"
 )
 
+// absPathGetter is the method [github.com/cloudfra/ufs.AbsPathGetter] declares.
+// This package cannot name that type: the ufs package imports this one.
+type absPathGetter interface {
+	GetAbsPath(name string) (string, error)
+}
+
 // ExternalPath returns the canonical external path of the file at path, keeping
 // the contract of [types.ExternalPathGetFS].
 //
 // fsys's own [types.ExternalPathGetFS] implementation is used when it has one.
-// The fallback is not implemented yet and returns the empty string, which is
-// what [types.ExternalPathGetFS] asks of an implementation that cannot answer,
-// so no name is validated and nothing is reported when the answer is unknown.
+// Otherwise the answer is taken from what fsys says about the place where its
+// files are: the [absPathGetter] answer when fsys gives one.
+//
+// The empty string answers for a file system that names no place outside
+// itself, which is what [types.ExternalPathGetFS] asks of an implementation
+// that cannot answer, so a name that is not a valid file name ([fs.ValidPath])
+// is refused the same way rather than reported. An os.Root is not an
+// [fs.FS] because its Open method is narrower, so a file system holding one
+// answers through [absPathGetter], as localFS does.
 func ExternalPath(fsys fs.FS, path string) string {
 	if cFS, ok := fsys.(types.ExternalPathGetFS); ok {
 		return cFS.ExternalPath(path)
 	}
-	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	// An interesting thing is to get the data from os.Root.
+	if !fs.ValidPath(path) {
+		return ""
+	}
+	if aFS, ok := fsys.(absPathGetter); ok {
+		if abs, err := aFS.GetAbsPath(path); err == nil {
+			return abs
+		}
+	}
 	return ""
 }

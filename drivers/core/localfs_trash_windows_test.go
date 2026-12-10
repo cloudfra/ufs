@@ -21,7 +21,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
@@ -32,7 +36,14 @@ import (
 // and leaves behind.
 func openTrashLocalFS(t *testing.T, dir string) *localFS {
 	t.Helper()
-	fsys, err := makeLocalFS(dir + "?" + trashParam + "=true")
+	return openTrashLocalFSQuery(t, dir, trashParam+"=true")
+}
+
+// openTrashLocalFSQuery opens dir with query as its options, which is how a
+// test asks for the choices that trashParam alone does not make.
+func openTrashLocalFSQuery(t *testing.T, dir, query string) *localFS {
+	t.Helper()
+	fsys, err := makeLocalFS(dir + "?" + query)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,5 +101,143 @@ func TestLocalFSTrashRoot(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Errorf("the root is gone after a refused delete: %v", err)
+	}
+}
+
+// TestLocalFSTrashResult covers how what the shell reports becomes the error of
+// a delete. Only an operation the shell stopped by itself says that the Recycle
+// Bin could not take the entry, which is the case
+// ufs.localfs.trashUnavailable=delete answers; an error the shell reported for
+// its own reason is a delete that went wrong and stays reported as one.
+func TestLocalFSTrashResult(t *testing.T) {
+	const src = `C:\data\gone.txt`
+	testCases := []struct {
+		name string
+		ret  uintptr
+		// stopped is an operation the shell aborted itself, which is what a
+		// delete the Recycle Bin cannot take becomes once the delete asks to be
+		// warned about being erased.
+		stopped bool
+		// noBin is an error that has to say the Recycle Bin was not there for
+		// the entry by wrapping errors.ErrUnsupported.
+		noBin bool
+	}{
+		{name: "the entry reached the Recycle Bin"},
+		{name: "the shell refused the delete", ret: 0x800704C7},
+		{name: "the Recycle Bin would have erased the entry", stopped: true, noBin: true},
+		{name: "the shell both refused and stopped", ret: 0x800704C7},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := localFSTrashResult(src, tc.ret, tc.stopped)
+			switch {
+			case err == nil:
+				if tc.ret != 0 || tc.stopped {
+					t.Errorf("localFSTrashResult(%#x, %v) = nil, want an error", tc.ret, tc.stopped)
+				}
+			case !strings.Contains(err.Error(), strconv.Quote(src)):
+				// The error names the entry with %q, which escapes the separators
+				// of a Windows path, so what it has to hold is the quoted form.
+				t.Errorf("the error %q does not name the entry it is about, %q", err, src)
+			}
+			if got := errors.Is(err, errors.ErrUnsupported); got != tc.noBin {
+				t.Errorf("localFSTrashResult(%#x, %v) = %v, matching errors.ErrUnsupported = %v, want %v", tc.ret, tc.stopped, err, got, tc.noBin)
+			}
+		})
+	}
+}
+
+// TestLocalFSTrashDeleteMode covers that the choice to delete rather than
+// report an error leaves a delete that the Recycle Bin can take alone: the
+// entry leaves the file system the way it did before the choice existed.
+func TestLocalFSTrashDeleteMode(t *testing.T) {
+	dir := t.TempDir()
+	fsys := openTrashLocalFSQuery(t, dir, trashParam+"=true&"+trashUnavailableParam+"=delete")
+
+	if err := fsys.WriteFile("gone.txt", []byte("gone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Remove("gone.txt"); err != nil {
+		t.Fatalf(`Remove("gone.txt") = %v, want nil`, err)
+	}
+	if _, err := fsys.Stat("gone.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(`Stat("gone.txt") after Remove = %v, want an error matching fs.ErrNotExist`, err)
+	}
+}
+
+// otherVolumeDir returns a directory on a volume that is not a local fixed
+// drive, or an empty string when this host has none. Only a local fixed drive
+// keeps a Recycle Bin, which makes an entry standing on another kind of volume
+// one that has no trash can to reach.
+func otherVolumeDir(t *testing.T) string {
+	t.Helper()
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		t.Fatalf("GetLogicalDrives = %v", err)
+	}
+	for letter := range 26 {
+		if mask&(1<<letter) == 0 {
+			continue
+		}
+		root := string(rune('A'+letter)) + `:\`
+		if drive := windows.GetDriveType(windows.StringToUTF16Ptr(root)); drive != windows.DRIVE_REMOVABLE && drive != windows.DRIVE_REMOTE {
+			continue
+		}
+		dir, err := os.MkdirTemp(root, "ufs-trash-")
+		if err != nil {
+			// The volume is there but takes no directory, as a drive that is
+			// empty or not ready behaves.
+			continue
+		}
+		t.Cleanup(func() {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Errorf("cannot take %q away again: %v", dir, err)
+			}
+		})
+		return dir
+	}
+	return ""
+}
+
+// TestLocalFSTrashVolumeWithoutBin covers the default choice: an entry with no
+// Recycle Bin to reach is reported as such and stays where it stands rather
+// than being erased on the way.
+func TestLocalFSTrashVolumeWithoutBin(t *testing.T) {
+	dir := otherVolumeDir(t)
+	if dir == "" {
+		t.Skip("this host has no volume that is not a local fixed drive")
+	}
+	fsys := openTrashLocalFS(t, dir)
+
+	if err := fsys.WriteFile("gone.txt", []byte("gone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Remove("gone.txt"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf(`Remove("gone.txt") where there is no Recycle Bin = %v, want an error matching errors.ErrUnsupported`, err)
+	}
+	if _, err := fsys.Stat("gone.txt"); errors.Is(err, fs.ErrNotExist) {
+		t.Error("the entry left the volume although the delete reported that there is no Recycle Bin for it")
+	} else if err != nil {
+		t.Errorf(`Stat("gone.txt") after the refused delete = %v`, err)
+	}
+}
+
+// TestLocalFSTrashVolumeWithoutBinDelete covers the other choice: where there
+// is no Recycle Bin, the entry is unlinked and the delete reports nothing.
+func TestLocalFSTrashVolumeWithoutBinDelete(t *testing.T) {
+	dir := otherVolumeDir(t)
+	if dir == "" {
+		t.Skip("this host has no volume that is not a local fixed drive")
+	}
+	fsys := openTrashLocalFSQuery(t, dir, trashParam+"=true&"+trashUnavailableParam+"=delete")
+
+	if err := fsys.WriteFile("gone.txt", []byte("gone"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.Remove("gone.txt"); err != nil {
+		t.Fatalf(`Remove("gone.txt") = %v, want nil: the caller asked for a delete where there is no Recycle Bin`, err)
+	}
+	if _, err := fsys.Stat("gone.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf(`Stat("gone.txt") after Remove = %v, want an error matching fs.ErrNotExist`, err)
 	}
 }

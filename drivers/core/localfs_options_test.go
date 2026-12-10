@@ -42,6 +42,14 @@ func TestParseLocalFSOptions(t *testing.T) {
 		{name: "parameter without the ufs prefix", uri: "/data?localfs.trash=true", wantErr: true},
 		{name: "a parameter that is not an option", uri: "/data?x=1&ufs.localfs.trash=true", wantErr: true},
 		{name: "value that is not a bool", uri: "/data?ufs.localfs.trash=yes", wantErr: true},
+		{name: "trash unavailable delete", uri: "/data?ufs.localfs.trash=true&ufs.localfs.trashUnavailable=delete", want: localFSOptions{trash: true, trashUnavailable: trashOnUnavailableDelete}, wantURI: "/data"},
+		// The default is the choice that reports an error, so naming it changes
+		// nothing and leaving it out is the same as naming it.
+		{name: "trash unavailable error", uri: "/data?ufs.localfs.trash=true&ufs.localfs.trashUnavailable=error", want: localFSOptions{trash: true}, wantURI: "/data"},
+		{name: "trash unavailable without trash", uri: "/data?ufs.localfs.trashUnavailable=delete", want: localFSOptions{trashUnavailable: trashOnUnavailableDelete}, wantURI: "/data"},
+		{name: "trash unavailable without a value", uri: "/data?ufs.localfs.trashUnavailable", wantErr: true},
+		{name: "trash unavailable naming no choice", uri: "/data?ufs.localfs.trashUnavailable=nuke", wantErr: true},
+		{name: "trash unavailable misspelled", uri: "/data?ufs.localfs.trashUnavailble=delete", wantErr: true},
 		// A name that is not written as a URL keeps every byte of its path,
 		// escaping included: only the query of the name is read.
 		{name: "a path holding a percent sign", uri: "/data%20dir", wantURI: "/data%20dir"},
@@ -93,6 +101,35 @@ func TestLocalFSOptionsURI(t *testing.T) {
 	defer ufsTesting.ValidateClose(t, again)()
 	if !again.opts.trash {
 		t.Errorf("%s opened again has trash off, want it on", uri)
+	}
+}
+
+// TestLocalFSTrashUnavailableURI covers the trip back out of the options: a
+// file system opened with the choice that deletes rather than errors reports it
+// in its URI and opens again with it still set.
+func TestLocalFSTrashUnavailableURI(t *testing.T) {
+	dir := t.TempDir()
+	fsys, err := makeLocalFS(dir + "?" + trashParam + "=true&" + trashUnavailableParam + "=delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	uri, err := fsys.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "ufs.localfs.trash=true&ufs.localfs.trashUnavailable=delete"
+	if uri.RawQuery != want {
+		t.Errorf("URI() query = %q, want %q", uri.RawQuery, want)
+	}
+	again, err := makeLocalFS(uri.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, again)()
+	if again.opts.trashUnavailable != trashOnUnavailableDelete {
+		t.Errorf("%s opened again has trash unavailable %q, want %q", uri, again.opts.trashUnavailable, trashOnUnavailableDelete)
 	}
 }
 

@@ -21,9 +21,12 @@ package core
 // can sit on another volume. An entry that cannot reach a can reports an error
 // rather than being deleted, and a Linux entry whose record cannot be written
 // reports one too even though it has left the file system, since without the
-// record it cannot be put back where it came from.
+// record it cannot be put back where it came from. The parameter
+// ufs.localfs.trashUnavailable=delete takes the entries that cannot reach a can
+// out of that rule and unlinks them instead.
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 
@@ -51,9 +54,37 @@ func (fsys *localFS) trashRemove(op types.OpType, name string) error {
 		return err
 	}
 	if err := localFSTrashMove(src); err != nil {
-		return trashPathError(op, name, err)
+		if !fsys.opts.trashFallsBack(err) {
+			return trashPathError(op, name, err)
+		}
+		// The caller asked for a delete rather than an error where there is no
+		// trash can for the entry, so the entry is unlinked the way a file
+		// system opened without ufs.localfs.trash unlinks it, and only what
+		// that itself could not do is reported.
+		if err := fsys.trashUnlink(op, name); err != nil {
+			return trashPathError(op, name, err)
+		}
+		return nil
 	}
 	return nil
+}
+
+// trashFallsBack reports whether a move that failed has to be carried out as a
+// plain unlink. Only a move that reported there is no trash can for the entry
+// does: ufs.localfs.trashUnavailable=delete answers the trash being missing,
+// not the move going wrong partway, because an entry the move has already taken
+// is not there to be unlinked again and its error must reach the caller.
+func (opts localFSOptions) trashFallsBack(err error) bool {
+	return opts.trashUnavailable == trashOnUnavailableDelete && errors.Is(err, errors.ErrUnsupported)
+}
+
+// trashUnlink erases the entry name without a trash can, one name for a caller
+// of Remove and the tree under it for a caller of RemoveAll.
+func (fsys *localFS) trashUnlink(op types.OpType, name string) error {
+	if op == types.OpRemoveAll {
+		return fsys.osFS.RemoveAll(name)
+	}
+	return fsys.osFS.Remove(name)
 }
 
 // trashPathError reports a failed move as one of op on name. The operating

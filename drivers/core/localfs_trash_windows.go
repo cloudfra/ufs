@@ -37,6 +37,12 @@ const (
 	fofNoConfirmation = 0x0010
 	fofSilent         = 0x0004
 	fofNoErrorUI      = 0x0400
+	// fofWantNukeWarning asks the shell to say when it would erase an entry
+	// instead of recycling it. It partially overrides fofNoConfirmation, which
+	// on its own answers such a question by erasing the entry: with no window
+	// to ask in, the shell stops the operation, which is what makes a delete
+	// the Recycle Bin cannot take report an error rather than erase silently.
+	fofWantNukeWarning = 0x4000
 )
 
 // procSHFileOperationW is the shell operation that can send an entry to the
@@ -59,7 +65,9 @@ type shFileOpStructW struct {
 }
 
 // localFSTrashMove sends the absolute path src to the Recycle Bin, which only
-// the shell can do: an entry the shell is not asked about is erased.
+// the shell can do: an entry the shell is not asked about is erased. A Recycle
+// Bin that will not take the entry stops the operation instead, which reports
+// an error rather than erasing the entry.
 func localFSTrashMove(src string) error {
 	if err := localFSTrashVolumeCheck(src); err != nil {
 		return err
@@ -75,17 +83,28 @@ func localFSTrashMove(src string) error {
 	op := shFileOpStructW{
 		wFunc:  foDelete,
 		pFrom:  uintptr(unsafe.Pointer(&paths[0])), //nolint:gosec // shell32 FFI arg
-		fFlags: fofAllowUndo | fofNoConfirmation | fofSilent | fofNoErrorUI,
+		fFlags: fofAllowUndo | fofWantNukeWarning | fofNoConfirmation | fofSilent | fofNoErrorUI,
 	}
 	// SHFileOperationW reports its result in its return value and does not set
 	// the thread's last error, so the error of Call is not looked at.
 	ret, _, _ := procSHFileOperationW.Call(uintptr(unsafe.Pointer(&op))) //nolint:errcheck,gosec // see above; shell32 FFI arg
 	runtime.KeepAlive(paths)
+	return localFSTrashResult(src, ret, op.fAnyOperationsAborted != 0)
+}
+
+// localFSTrashResult turns what the shell reported about a delete into the
+// error for it. An operation the shell stopped by itself is a delete the
+// Recycle Bin could not take: the nuke warning has no window to be answered
+// in, so the shell stops rather than erases. That is the Recycle Bin being
+// unavailable for the entry rather than the delete going wrong, so such an
+// error wraps [errors.ErrUnsupported] the way a volume with no Recycle Bin
+// does, and the two stay apart from an error the shell gave its own reason for.
+func localFSTrashResult(src string, ret uintptr, aborted bool) error {
 	switch {
 	case ret != 0:
 		return fmt.Errorf("the shell would not send %q to the Recycle Bin, code %#x", src, ret)
-	case op.fAnyOperationsAborted != 0:
-		return fmt.Errorf("the shell was stopped before it could send %q to the Recycle Bin", src)
+	case aborted:
+		return fmt.Errorf("the Recycle Bin cannot take %q and the shell stopped short of erasing it, %w", src, errors.ErrUnsupported)
 	}
 	return nil
 }

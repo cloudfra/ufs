@@ -56,6 +56,13 @@ const (
 	OpClosestParent OpType = "closestparent"
 	// OpAbsPath names AbsPath.
 	OpAbsPath OpType = "absPath"
+	// OpForEachFilename names ForEachFilename, the walk that reports the paths of
+	// the files below a directory one at a time. The listings it walks are still
+	// reported under [OpReadDir], where they come from.
+	OpForEachFilename OpType = "foreachfilename"
+	// OpForEachFileInfo names ForEachFileInfo, the walk that reports the files
+	// below a directory one at a time with their [fs.FileInfo].
+	OpForEachFileInfo OpType = "foreachfileinfo"
 )
 
 const (
@@ -137,18 +144,24 @@ type ListFilenames interface {
 
 // ForEachFileInfoIter is an optional interface for streaming [fs.FileInfo]
 // values without building a full slice. ops.ForEachFileInfo uses this when the
-// file system implements it.
+// file system implements it. The file system must report every file it also
+// lists through [fs.ReadDirFS], and a file system whose listings come from
+// ReadDir gains nothing by implementing it: the fallback streams the same
+// entries without building a slice.
 type ForEachFileInfoIter interface {
 	// ForEachFileInfo calls f for each file (not directory) under dir. If f
-	// returns a non-nil error the walk stops and that error is returned.
+	// returns a non-nil error the walk stops and that error is returned. The
+	// names stay paths of this file system, so they keep dir as their prefix.
 	ForEachFileInfo(dir string, f func(fs.FileInfo) error) error
 }
 
 // ForEachFilenameIter is an optional interface for streaming file names without
 // building a full slice. ops.ForEachFilename uses this when the file system
-// implements it.
+// implements it. As for [ForEachFileInfoIter], the walk must cover everything
+// the file system lists through [fs.ReadDirFS].
 type ForEachFilenameIter interface {
 	// ForEachFilename calls f for each file path (not directory) under dir. If f
-	// returns a non-nil error the walk stops and that error is returned.
+	// returns a non-nil error the walk stops and that error is returned. The
+	// names stay paths of this file system, so they keep dir as their prefix.
 	ForEachFilename(dir string, f func(string) error) error
 }

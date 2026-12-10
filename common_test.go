@@ -23,6 +23,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -233,6 +234,13 @@ func (r *recordingFS) Mkdir(name string, perm fs.FileMode) error {
 
 func (r *recordingFS) CopyFile(src string, dst string) error {
 	return r.record("copy %s %s", src, dst)
+}
+
+func (r *recordingFS) ClosestParent(name string) (string, bool, error) {
+	if err := r.record("closestparent %s", name); err != nil {
+		return "", false, err
+	}
+	return polyfills.ClosestParent(r.WriteFS, name)
 }
 
 func (r *recordingFS) took() []string {

@@ -17,10 +17,13 @@ package core
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 
-	"github.com/cloudfra/ufs/internal/httputil"
+	"github.com/cloudfra/ufs/drivers/uri"
 )
 
 const (
@@ -39,35 +42,37 @@ var localFSBoolParams = map[string]func(*localFSOptions) *bool{
 	trashParam: func(o *localFSOptions) *bool { return &o.trash },
 }
 
-// parseLocalFSOptions reads the options from the query of a file: URI with
-// httputil.ParseURI, which extracts the "ufs." parameters. It fails for a
-// parameter it does not know, so that a misspelled option is not ignored.
-// Only the query is parsed, so that a path that is not a valid URL path still
-// names its directory.
-func parseLocalFSOptions(rawQuery string) (localFSOptions, error) {
-	var opts localFSOptions
-	if rawQuery == "" {
-		return opts, nil
-	}
-	rest, params, err := httputil.ParseURI("?" + rawQuery)
+// localFSParams lists the parameters of localFS for uri.RemoveParameter to
+// claim, which it takes from the parameter names of localFSBoolParams.
+var localFSParams = slices.Sorted(maps.Keys(localFSBoolParams))
+
+// parseLocalFSOptions takes the parameters of localFS out of the file URI name
+// with uri.RemoveParameter, the way the base package takes ufs.ro and
+// ufs.options out of a name, and returns the name with them gone and the options
+// they set. A parameter written without a value ("?ufs.localfs.trash") reads as
+// switched on, which is the rule uri.RemoveParameter states.
+//
+// A parameter left in the name is an error rather than part of the path: the
+// base package turns an un-prefixed query parameter into a mount point before a
+// driver sees the name, so one that reaches a driver names nothing.
+func parseLocalFSOptions(name string) (reduced string, opts localFSOptions, err error) {
+	reduced, claimed, err := uri.RemoveParameter(name, localFSParams)
 	if err != nil {
-		return opts, fmt.Errorf("%w, %w", err, fs.ErrInvalid)
+		return name, opts, fmt.Errorf("%w, %w", err, fs.ErrInvalid)
 	}
-	if rest.RawQuery != "" {
-		return opts, fmt.Errorf("unknown parameters %q, only ufs. parameters are accepted, %w", rest.RawQuery, fs.ErrInvalid)
-	}
-	for key, value := range params {
-		field, ok := localFSBoolParams[key]
-		if !ok {
-			return opts, fmt.Errorf("unknown parameter %q, %w", key, fs.ErrInvalid)
-		}
-		trash, err := strconv.ParseBool(value)
+	for param, value := range claimed {
+		// A parameter that uri.RemoveParameter claimed is one of
+		// localFSParams, which comes from localFSBoolParams.
+		set, err := strconv.ParseBool(value)
 		if err != nil {
-			return opts, fmt.Errorf("parameter %s=%q is not a bool, %w", key, value, fs.ErrInvalid)
+			return name, opts, fmt.Errorf("parameter %s=%q is not a bool, %w", param, value, fs.ErrInvalid)
 		}
-		*field(&opts) = trash
+		*localFSBoolParams[param](&opts) = set
 	}
-	return opts, nil
+	if _, unknown, ok := strings.Cut(reduced, "?"); ok {
+		return name, opts, fmt.Errorf("unknown parameters %q, only ufs. parameters are accepted, %w", unknown, fs.ErrInvalid)
+	}
+	return reduced, opts, nil
 }
 
 // query returns the URI query that sets the options of opts that differ from

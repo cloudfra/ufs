@@ -24,33 +24,46 @@ import (
 
 func TestParseLocalFSOptions(t *testing.T) {
 	testCases := []struct {
-		name     string
-		rawQuery string
-		want     localFSOptions
-		wantErr  bool
+		name string
+		uri  string
+		want localFSOptions
+		// wantURI is the name that comes back: the same name with the
+		// parameters of localFS taken out of it.
+		wantURI string
+		wantErr bool
 	}{
-		{name: "no query", rawQuery: ""},
-		{name: "trash true", rawQuery: "ufs.localfs.trash=true", want: localFSOptions{trash: true}},
-		{name: "trash one", rawQuery: "ufs.localfs.trash=1", want: localFSOptions{trash: true}},
-		{name: "trash false", rawQuery: "ufs.localfs.trash=false"},
-		{name: "misspelled parameter", rawQuery: "ufs.localfs.trsh=true", wantErr: true},
-		{name: "parameter without the ufs prefix", rawQuery: "localfs.trash=true", wantErr: true},
-		{name: "value that is not a bool", rawQuery: "ufs.localfs.trash=yes", wantErr: true},
+		{name: "no query", uri: "/data", wantURI: "/data"},
+		{name: "trash true", uri: "/data?ufs.localfs.trash=true", want: localFSOptions{trash: true}, wantURI: "/data"},
+		{name: "trash one", uri: "/data?ufs.localfs.trash=1", want: localFSOptions{trash: true}, wantURI: "/data"},
+		{name: "trash false", uri: "/data?ufs.localfs.trash=false", wantURI: "/data"},
+		{name: "trash without a value", uri: "/data?ufs.localfs.trash", want: localFSOptions{trash: true}, wantURI: "/data"},
+		{name: "the file scheme", uri: "file:///data?ufs.localfs.trash=true", want: localFSOptions{trash: true}, wantURI: "file:///data"},
+		{name: "misspelled parameter", uri: "/data?ufs.localfs.trsh=true", wantErr: true},
+		{name: "parameter without the ufs prefix", uri: "/data?localfs.trash=true", wantErr: true},
+		{name: "a parameter that is not an option", uri: "/data?x=1&ufs.localfs.trash=true", wantErr: true},
+		{name: "value that is not a bool", uri: "/data?ufs.localfs.trash=yes", wantErr: true},
+		// A name that is not written as a URL keeps every byte of its path,
+		// escaping included: only the query of the name is read.
+		{name: "a path holding a percent sign", uri: "/data%20dir", wantURI: "/data%20dir"},
+		{name: "a path holding a fragment", uri: "/data#one", wantURI: "/data#one"},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseLocalFSOptions(tc.rawQuery)
+			uri, got, err := parseLocalFSOptions(tc.uri)
 			if tc.wantErr {
 				if !errors.Is(err, fs.ErrInvalid) {
-					t.Errorf("parseLocalFSOptions(%q) = %v, want an error matching fs.ErrInvalid", tc.rawQuery, err)
+					t.Errorf("parseLocalFSOptions(%q) = %v, want an error matching fs.ErrInvalid", tc.uri, err)
 				}
 				return
 			}
 			if err != nil {
-				t.Fatalf("parseLocalFSOptions(%q) = %v, want nil", tc.rawQuery, err)
+				t.Fatalf("parseLocalFSOptions(%q) = %v, want nil", tc.uri, err)
 			}
 			if got != tc.want {
-				t.Errorf("parseLocalFSOptions(%q) = %+v, want %+v", tc.rawQuery, got, tc.want)
+				t.Errorf("parseLocalFSOptions(%q) = %+v, want %+v", tc.uri, got, tc.want)
+			}
+			if uri != tc.wantURI {
+				t.Errorf("parseLocalFSOptions(%q) = the name %q, want %q", tc.uri, uri, tc.wantURI)
 			}
 		})
 	}

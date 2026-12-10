@@ -88,8 +88,7 @@ func MakeLocalFS(name string) (types.WriteFS, error) {
 }
 
 func makeLocalFS(name string) (*localFS, error) {
-	name, rawQuery, _ := strings.Cut(name, "?")
-	opts, err := parseLocalFSOptions(rawQuery)
+	name, opts, err := parseLocalFSOptions(name)
 	if err != nil {
 		return nil, fmt.Errorf("invalid file URI %q, %w", name, err)
 	}

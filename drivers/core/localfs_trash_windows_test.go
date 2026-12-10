@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -134,7 +135,9 @@ func TestLocalFSTrashResult(t *testing.T) {
 				if tc.ret != 0 || tc.stopped {
 					t.Errorf("localFSTrashResult(%#x, %v) = nil, want an error", tc.ret, tc.stopped)
 				}
-			case !strings.Contains(err.Error(), src):
+			case !strings.Contains(err.Error(), strconv.Quote(src)):
+				// The error names the entry with %q, which escapes the separators
+				// of a Windows path, so what it has to hold is the quoted form.
 				t.Errorf("the error %q does not name the entry it is about, %q", err, src)
 			}
 			if got := errors.Is(err, errors.ErrUnsupported); got != tc.noBin {

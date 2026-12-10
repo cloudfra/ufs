@@ -34,8 +34,12 @@ type BatchCreateFS interface {
 	// BatchCreate must be atomic: if it returns an error none of the files
 	// was written, and a reader sees either none or all of them. A file system
 	// that cannot guarantee this must not implement BatchCreateFS, so that
-	// [BatchCreate] falls back to Create. It must be safe to call from several
-	// goroutines, and an implementation may commit concurrent batches together.
+	// [BatchCreate] falls back to Create. A file system that routes names to
+	// others, such as a nest with mounts, is one of them: one batch can name
+	// files below several file systems, each committing for itself, so the
+	// fallback is what writes each name where it lives. It must be safe to call
+	// from several goroutines, and an implementation may commit concurrent
+	// batches together.
 	//
 	// A [Watcher] is notified as Create, MkdirAll and Close would notify it:
 	// [NotifyCreate] for each new directory and file and [NotifyWrite] for each

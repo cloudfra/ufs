@@ -64,12 +64,14 @@ func localFSTrashMove(src string) error {
 	if err := localFSTrashVolumeCheck(src); err != nil {
 		return err
 	}
-	// pFrom wants a list of paths ended by two NULs, so one path needs one more
-	// than the string itself carries.
-	paths, err := windows.UTF16FromString(src + "\x00")
+	// pFrom wants a list of paths ended by two NULs. UTF16FromString ends the
+	// string with one of them and refuses a name that already holds a NUL, so
+	// the list terminator is appended rather than written into the path.
+	paths, err := windows.UTF16FromString(src)
 	if err != nil {
 		return fmt.Errorf("cannot name %q to the shell, %w", src, err)
 	}
+	paths = append(paths, 0)
 	op := shFileOpStructW{
 		wFunc:  foDelete,
 		pFrom:  uintptr(unsafe.Pointer(&paths[0])), //nolint:gosec // shell32 FFI arg

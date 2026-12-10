@@ -40,12 +40,15 @@ func localFSTrashMove(src string) error {
 	if err != nil {
 		return err
 	}
-	can := filepath.Join(top, trashVolumeDir, strconv.Itoa(os.Getuid()))
-	if home, err := os.UserHomeDir(); err == nil {
-		if homeTop, err := localFSTrashVolumeTop(home); err == nil && homeTop == top {
-			can = filepath.Join(home, trashHomeDir)
+	home := ""
+	homeTop := ""
+	if found, err := os.UserHomeDir(); err == nil {
+		home = found
+		if found, err := localFSTrashVolumeTop(home); err == nil {
+			homeTop = found
 		}
 	}
+	can := localFSTrashCanOf(top, home, homeTop)
 	if err := os.MkdirAll(can, 0o700); err != nil {
 		return fmt.Errorf("cannot create the trash can %q, %w", can, err)
 	}
@@ -56,4 +59,17 @@ func localFSTrashMove(src string) error {
 		return fmt.Errorf("cannot move %q into the trash can %q, %w", src, can, err)
 	}
 	return nil
+}
+
+// localFSTrashCanOf returns the trash can of the volume whose top directory is
+// top, given the home directory of the user and the top of the volume holding
+// it. Finder keeps the entries of the volume that holds the home directory in
+// that directory's own trash can, and one can per user id at the top of every
+// other volume, which is where an entry of that volume has to go: a rename
+// cannot cross one.
+func localFSTrashCanOf(top, home, homeTop string) string {
+	if home != "" && homeTop == top {
+		return filepath.Join(home, trashHomeDir)
+	}
+	return filepath.Join(top, trashVolumeDir, strconv.Itoa(os.Getuid()))
 }

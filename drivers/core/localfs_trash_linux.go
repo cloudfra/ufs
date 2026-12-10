@@ -81,17 +81,30 @@ func localFSTrashCan(src string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The per-user can belongs to the volume holding the environment that names
-	// it, so it only takes entries from that volume: a rename cannot cross one.
-	if user := localFSUserTrashCan(); user != "" {
-		if userTop, err := localFSTrashVolumeTop(user); err == nil && userTop == top {
-			return user, nil
+	user := localFSUserTrashCan()
+	userTop := ""
+	if user != "" {
+		if found, err := localFSTrashVolumeTop(user); err == nil {
+			userTop = found
 		}
 	}
-	if shared := filepath.Join(top, trashVolumeDir); osutil.Exists(shared) {
-		return shared, nil
+	return localFSTrashCanOf(top, user, userTop), nil
+}
+
+// localFSTrashCanOf returns the trash can of the volume whose top directory is
+// top, given the can that the environment names for the user and the top of the
+// volume that holds it. That can only takes an entry of the volume it stands on,
+// because a rename cannot cross one, and an empty userTop says the environment
+// names no can at all. Failing it, the volume takes the entry into a can it
+// already holds, and a volume with no can of its own keeps one for this user.
+func localFSTrashCanOf(top, user, userTop string) string {
+	if user != "" && userTop == top {
+		return user
 	}
-	return filepath.Join(top, trashUserDirPrefix+strconv.Itoa(os.Getuid())), nil
+	if shared := filepath.Join(top, trashVolumeDir); osutil.Exists(shared) {
+		return shared
+	}
+	return filepath.Join(top, trashUserDirPrefix+strconv.Itoa(os.Getuid()))
 }
 
 // localFSUserTrashCan returns the per-user trash can that the environment names,

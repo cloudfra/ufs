@@ -128,7 +128,9 @@ const (
 // ListFilenames is an optional interface that a file system may implement to
 // return all file paths under a directory without building an intermediate
 // [fs.FileInfo] slice, reducing memory usage for large trees. ops.ListFiles
-// uses this interface when available.
+// uses this interface when available. It must report every file the file system
+// also lists through [fs.ReadDirFS], and as for [ForEachFilenameIter] a file
+// system whose listings come from ReadDir gains nothing by implementing it.
 type ListFilenames interface {
 	// ListFilenames returns the paths of all files (not directories) under dir,
 	// in unspecified order, with reduced allocations.

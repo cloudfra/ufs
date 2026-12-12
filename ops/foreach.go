@@ -29,6 +29,9 @@ import (
 // below dir keep dir as their prefix. The walk stops and returns the first
 // non-nil error from f.
 func ForEachFilename(fsys fs.FS, dir string, f func(string) error) error {
+	if !fs.ValidPath(dir) {
+		return &fs.PathError{Op: string(types.OpForEachFilename), Path: dir, Err: fs.ErrInvalid}
+	}
 	lf, ok := fsys.(types.ForEachFilenameIter)
 	if ok {
 		return lf.ForEachFilename(dir, f)
@@ -46,6 +49,9 @@ func ForEachFilename(fsys fs.FS, dir string, f func(string) error) error {
 // a native [types.ForEachFileInfoIter] implementation when available, falling back to
 // [fs.WalkDir]. The walk stops and returns the first non-nil error from f.
 func ForEachFileInfo(fsys fs.FS, dir string, f func(fs.FileInfo) error) error {
+	if !fs.ValidPath(dir) {
+		return &fs.PathError{Op: string(types.OpForEachFileInfo), Path: dir, Err: fs.ErrInvalid}
+	}
 	lf, ok := fsys.(types.ForEachFileInfoIter)
 	if ok {
 		return lf.ForEachFileInfo(dir, f)

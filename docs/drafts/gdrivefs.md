@@ -36,13 +36,28 @@ walking from the root, the same resolution `Stat` already does.
 | -------------------------- | -------------------------------------------------- |
 | `gdrive://`                | the account's My Drive root                        |
 | `gdrive://Reports/2026`    | a folder by name, in My Drive or in a shared drive |
-| `gdrive://SharedDrive/...` | the first element also matches shared-drive names  |
+| `gdrive://SharedDrive/...` | shared drives matched through `drives.list`        |
+
+The first element matches a top-level My Drive folder first; a shared
+drive name counts only when no folder matches, and two shared drives
+sharing a name demand the explicit ID form below.
+
+`net/url` puts the element after `gdrive://` into `Host`, and host
+semantics do not fit Drive names: hosts are case-insensitive and reject
+URI-hostile characters, Drive names are neither. The parser therefore
+treats host and path alike, as path, and preserves case. A name takes
+percent-encoded form in the URI — `gdrive://My%20Reports` for a folder
+named `My Reports` — and `GetURI` round-trips the identical encoding,
+which the tests assert.
 
 A name that collides with a sibling is addressed with the same `(N)`
 disambiguation the listing uses (see Path model): the second `Reports`
-folder is `gdrive://Reports (2)`. When a name is not known or not stable
-enough for a mount, an element can carry an explicit ID suffix,
-`Reports/$1AbCdEfGh...`, which selects that ID whatever it is named.
+folder is `gdrive://Reports (2)`. Any element can instead carry an
+explicit ID suffix, `Reports/$1AbCdEfGh...`, and a bare `$id` element
+selects that item directly, skipping the name walk. Durable mounts
+(fstab) should pin the `$id` form: an `(N)` suffix shifts whenever a
+sibling is renamed or deleted, so a name-only mount can change meaning
+between boots.
 
 Driver settings use the `ufs.` query-parameter prefix, the same convention as
 gcsfs's `ufs.subscription`:
@@ -78,10 +93,14 @@ mount mode: a read-only mount (the phase 1 default, and any mount with
 `https://www.googleapis.com/auth/drive.readonly`, so the token it mints
 cannot write even if the driver later grows write methods. Only a
 writable mount in the write phase requests
-`https://www.googleapis.com/auth/drive`. Scopes already granted to a
-supplied credential or raw token cannot be narrowed after the fact; the
-driver detects that case and applies the credential-derived read-only
-handling described under Read-only enforcement.
+`https://www.googleapis.com/auth/drive`. This is a promise the
+credential types can keep to different degrees: a service account picks
+its scopes at token mint and can request only the narrow one, while an
+authorized-user refresh token carries the scopes granted at consent and
+refresh cannot narrow them — only re-authorization can. Where the
+granted scopes are already broader than the mount needs, the driver
+detects that and applies the credential-derived read-only handling
+described under Read-only enforcement.
 
 A service account has no Drive storage of its own; it sees shared drives it
 is a member of, or impersonates a Workspace user with domain-wide delegation
@@ -108,7 +127,11 @@ Two probes, kept cheap:
 1. For raw access tokens, introspection at
    `https://oauth2.googleapis.com/tokeninfo?access_token=...` distinguishes
    malformed/expired/revoked from wrong-scope without a Drive round trip,
-   and reports the granted scopes.
+   and reports the granted scopes. That endpoint is documented for ID
+   tokens, so access-token introspection there is not a stable API: only
+   an explicit `invalid_token` or scope answer counts as evidence, and a
+   transport error or unexpected reply is inconclusive, leaving the
+   decision to the Drive probes below.
 2. `about.get` with `fields=user,storageQuota` proves the Drive API is
    reachable, enabled and in scope, and returns the signed-in identity to
    echo in `String()`. A `files.get`/`files.list` probe of the root — by
@@ -152,23 +175,32 @@ read-only errors instead of exercising writes.
   Drive's own upload UI uses. Listing order is pinned with `orderBy: "id"`
   so the renaming is deterministic; `fs.Stat`/`Open` of a disambiguated
   name resolves through the parent's listing (cached) applying the same
-  rule. Disambiguated names are stable only while Drive's ID order is;
-  the caveat is documented.
+  rule. An `(N)` name is stable only while the parent's contents are:
+  renaming or deleting any sibling renumbers it. The `$id` URI form is
+  the fix; the caveat is documented.
 - Drive's folder graph is a DAG (multi-parent, shortcuts). The driver
   presents it as a tree by the parent link used to reach it; document the
   caveat.
 - Shortcuts (`application/vnd.google-apps.shortcut`) resolve to their
-  target on `Open`/`Stat`; `ReadLinkFS` reports the target.
+  target on `Open`/`Stat`. `fs.ReadLinkFS` returns the target as a path
+  when it resolves under the mount root; a target that is not reachable
+  from the root, a Doc in another shared drive, reports an error
+  wrapping `fs.ErrNotExist` rather than a path lookup cannot follow.
 - Google-native files (Docs/Sheets/Slides) list like files, but they have
   no stored bytes: each becomes a virtual file whose name carries the
   export format's extension. A Doc `Notes` lists as `Notes.docx`, a
-  Sheet `Budget` as `Budget.xlsx`; `Open`/`ReadFile` fetches the bytes
-  through `files.export` (Docs→docx, Sheets→xlsx, Slides→pptx), so the
-  size is unknown until the export runs. `ufs.gdrive.expandTypes` lists
-  every format the file exports to, so `Budget` appears as `Budget.xlsx`,
-  `Budget.xls` and `Budget.csv`; the real Drive item is hidden and only
-  its virtual exports show. `files.export` has a 10MB response limit,
-  documented as a caveat.
+  Sheet `Budget` as `Budget.xlsx`; when a folder holds a real
+  `Budget.xlsx` as well, the real file keeps the plain name and the
+  virtual export takes the `(N)` suffix. `Open`/`ReadFile` fetches the
+  bytes through `files.export` (Docs→docx, Sheets→xlsx, Slides→pptx).
+  Export has no ranged fetch — no `MediaDownloader`, no `Range` — so
+  `Seek`/`ReadAt` read against the whole export buffered in memory, and
+  `Stat` reports size 0 until an export has run. `files.export` stops at
+  10MB of output: larger files fail with a named error instead of a
+  truncated read. `ufs.gdrive.expandTypes` lists every format the file
+  exports to, so `Budget` appears as `Budget.xlsx`, `Budget.xls` and
+  `Budget.csv`; the real Drive item is hidden and only its virtual
+  exports show.
 - Reads use `files.get?alt=media`; a `MediaDownloader` gives ranged reads
   so `Seek`/`ReadAt` work without refetching whole files.
 
@@ -194,8 +226,8 @@ mount URI (`gdrive://Reports/2026`); `GetURI` round-trips.
 - No maintained fake exists for the Drive API (unlike fake-gcs-server for
   GCS), so the driver grows a minimal one: an `httptest.Server` implementing
   the endpoints used — `about.get`, `files.get` (metadata and
-  `alt=media`), `files.list` (parent query, pagination), `files.export` —
-  backed by a fixed
+  `alt=media`), `files.list` (parent query, pagination), `files.export`,
+  `drives.list` — backed by a fixed
   in-memory tree mirroring the gcsfs fake (`a`, `b`, `dir/c`, `dir/sub/e`,
   ...). Tests construct the client with `option.WithEndpoint(server.URL)`
   plus a static token source.
@@ -242,3 +274,6 @@ Per AGENTS.md, stacked in reviewable pieces:
    expands them to one virtual file per supported export format.
 4. Duplicate names in a folder: disambiguate with Drive's own `(N)`
    convention so both entries stay reachable (see Path model).
+5. Durable mounts: fstab-style URIs pin the root with the `$id` suffix,
+   because `(N)` disambiguation is not stable across sibling renames
+   and deletions.

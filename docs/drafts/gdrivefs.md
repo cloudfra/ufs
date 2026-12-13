@@ -28,23 +28,31 @@ later phase, but the interface layout leaves room for them.
 
 ## URI
 
-Scheme `gdrive:`, following the `gs:` pattern. The first path element is a
-Drive item ID, because Drive paths are not addressable — only IDs are.
+Scheme `gdrive:`, following the `gs:` pattern. Paths are built from folder
+names, because that is what a caller has; the driver resolves them by
+walking from the root, the same resolution `Stat` already does.
 
-| URI                            | Root                                                       |
-| ------------------------------ | ---------------------------------------------------------- |
-| `gdrive://` or `gdrive://root` | the account's My Drive root                                |
-| `gdrive://<folderId>`          | a folder in My Drive or a shared drive                     |
-| `gdrive://<sharedDriveId>`     | a shared drive root (its ID doubles as the root folder ID) |
+| URI                        | Root                                               |
+| -------------------------- | -------------------------------------------------- |
+| `gdrive://`                | the account's My Drive root                        |
+| `gdrive://Reports/2026`    | a folder by name, in My Drive or in a shared drive |
+| `gdrive://SharedDrive/...` | the first element also matches shared-drive names  |
+
+A name that collides with a sibling is addressed with the same `(N)`
+disambiguation the listing uses (see Path model): the second `Reports`
+folder is `gdrive://Reports (2)`. When a name is not known or not stable
+enough for a mount, an element can carry an explicit ID suffix,
+`Reports/$1AbCdEfGh...`, which selects that ID whatever it is named.
 
 Driver settings use the `ufs.` query-parameter prefix, the same convention as
 gcsfs's `ufs.subscription`:
 
-| Parameter            | Purpose                                                                |
-| -------------------- | ---------------------------------------------------------------------- |
-| `ufs.credentialFile` | path to a service-account JSON or authorized-user (refresh-token) JSON |
-| `ufs.apiKey`         | API key, for public / anyone-with-link content, read-only              |
-| `ufs.readOnly`       | force read-only even when the credential allows writes                 |
+| Parameter                | Purpose                                                                |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `ufs.credential`         | path to a service-account JSON or authorized-user (refresh-token) JSON |
+| `ufs.apiKey`             | API key, for public / anyone-with-link content, read-only              |
+| `ufs.readOnly`           | force read-only even when the credential allows writes                 |
+| `ufs.gdrive.expandTypes` | give Google-native files one virtual file per export format            |
 
 ## Authentication
 
@@ -53,7 +61,7 @@ the driver resolves a client from a chain, first match wins:
 
 1. `NewWithClient(ctx, svc *drive.Service, name)` — exported, mirrors
    `gcsfs.NewWithClient`; callers supply their own `*drive.Service`.
-2. `ufs.credentialFile` / `ufs.apiKey` query parameters.
+2. `ufs.credential` / `ufs.apiKey` query parameters.
 3. `UFS_GDRIVE_ACCESS_TOKEN` environment variable — a raw OAuth access
    token, for callers that already ran the OAuth flow.
 4. Application Default Credentials (same chain as gcsfs:
@@ -64,9 +72,16 @@ the driver resolves a client from a chain, first match wins:
 `google.golang.org/api/drive/v3` adds no new module; `golang.org/x/oauth2`
 comes along as one.
 
-Scopes requested when the driver obtains credentials itself:
-`https://www.googleapis.com/auth/drive.readonly` now,
-`https://www.googleapis.com/auth/drive` in the write phase.
+Scopes requested when the driver obtains credentials itself follow the
+mount mode: a read-only mount (the phase 1 default, and any mount with
+`ufs.readOnly=true`) asks only for
+`https://www.googleapis.com/auth/drive.readonly`, so the token it mints
+cannot write even if the driver later grows write methods. Only a
+writable mount in the write phase requests
+`https://www.googleapis.com/auth/drive`. Scopes already granted to a
+supplied credential or raw token cannot be narrowed after the fact; the
+driver detects that case and applies the credential-derived read-only
+handling described under Read-only enforcement.
 
 A service account has no Drive storage of its own; it sees shared drives it
 is a member of, or impersonates a Workspace user with domain-wide delegation
@@ -85,7 +100,7 @@ message. All errors are `*fs.PathError` via `ufserrors.NewPathError` with
 | `ErrCredentialScope`    | token introspection `scope` list; 403 `insufficientPermissions`      | "the token was granted %s, which does not include Drive access; authorize with ...drive.readonly"                  |
 | `ErrDriveAPINotEnabled` | 403 `accessNotConfigured`                                            | "the Google Drive API is not enabled for this project; enable it at %s" (includes the console link Google returns) |
 | `ErrAccountNoDrive`     | 403 with the Workspace "user is not permitted" reason                | "Google Drive is disabled for this account"                                                                        |
-| `ErrRootNotFound`       | 404 on the folder-ID probe                                           | "folder %q does not exist or is not visible to these credentials"                                                  |
+| `ErrRootNotFound`       | 404 or empty listing while walking the mount path segments           | "folder %q does not exist or is not visible to these credentials"                                                  |
 | retryable               | 429/5xx, `userRateLimitExceeded`                                     | surfaced as-is; the client already backoffs                                                                        |
 
 Two probes, kept cheap:
@@ -96,8 +111,9 @@ Two probes, kept cheap:
    and reports the granted scopes.
 2. `about.get` with `fields=user,storageQuota` proves the Drive API is
    reachable, enabled and in scope, and returns the signed-in identity to
-   echo in `String()`. A 404 `files.get` probe of the root ID proves the
-   mount point exists.
+   echo in `String()`. A `files.get`/`files.list` probe of the root — by
+   ID for an `$id` mount, by name walk otherwise — proves the mount
+   point exists.
 
 The mapping from `googleapi.Error` (code + `Details.Errors[].Reason`) to
 sentinel + message lives in `gdrivefs_errors.go` as a table, unit-tested
@@ -144,9 +160,15 @@ read-only errors instead of exercising writes.
 - Shortcuts (`application/vnd.google-apps.shortcut`) resolve to their
   target on `Open`/`Stat`; `ReadLinkFS` reports the target.
 - Google-native files (Docs/Sheets/Slides) list like files, but they have
-  no bytes. Phase 1 default: `Open`/`ReadFile` returns a helpful
-  "Google-native file, not directly readable" error; an export mapping
-  (`files.export`: Docs→txt, Sheets→csv, Slides→pdf) is a follow-up.
+  no stored bytes: each becomes a virtual file whose name carries the
+  export format's extension. A Doc `Notes` lists as `Notes.docx`, a
+  Sheet `Budget` as `Budget.xlsx`; `Open`/`ReadFile` fetches the bytes
+  through `files.export` (Docs→docx, Sheets→xlsx, Slides→pptx), so the
+  size is unknown until the export runs. `ufs.gdrive.expandTypes` lists
+  every format the file exports to, so `Budget` appears as `Budget.xlsx`,
+  `Budget.xls` and `Budget.csv`; the real Drive item is hidden and only
+  its virtual exports show. `files.export` has a 10MB response limit,
+  documented as a caveat.
 - Reads use `files.get?alt=media`; a `MediaDownloader` gives ranged reads
   so `Seek`/`ReadAt` work without refetching whole files.
 
@@ -163,16 +185,17 @@ Mirror gcsfs: one file per implemented interface.
 | `gdrivefs_driver_test.go`                                                                                                                              | `drivers/testing.FS(t, Args{ReadOnly: true}, ...)` against the fake                                                   |
 | `gdrivefs_fakeserver_test.go`                                                                                                                          | in-process fake (below)                                                                                               |
 
-`types.DeviceInfoGetFS` maps `about.storageQuota`; `String()` returns
-`gdrive://<rootId>`; `GetURI` round-trips.
+`types.DeviceInfoGetFS` maps `about.storageQuota`; `String()` returns the
+mount URI (`gdrive://Reports/2026`); `GetURI` round-trips.
 
 ## Testing
 
 - Unit tests: URI parsing/matching, credential-chain selection, error table.
 - No maintained fake exists for the Drive API (unlike fake-gcs-server for
   GCS), so the driver grows a minimal one: an `httptest.Server` implementing
-  the four endpoints used — `about.get`, `files.get` (metadata and
-  `alt=media`), `files.list` (parent query, pagination) — backed by a fixed
+  the endpoints used — `about.get`, `files.get` (metadata and
+  `alt=media`), `files.list` (parent query, pagination), `files.export` —
+  backed by a fixed
   in-memory tree mirroring the gcsfs fake (`a`, `b`, `dir/c`, `dir/sub/e`,
   ...). Tests construct the client with `option.WithEndpoint(server.URL)`
   plus a static token source.
@@ -199,21 +222,23 @@ Per AGENTS.md, stacked in reviewable pieces:
    client construction, validation + error taxonomy, unit tests. Driver not
    yet registered, so no behavior change outside the new package.
 2. **Read path**: `Open`, `ReadDir`, `ReadFile`, `Stat`, `ReadLink`,
-   `Stringer`, `URI`, `DeviceInfo`, `Comparable` + fake Drive server +
+   `Stringer`, `URI`, `DeviceInfo`, `Comparable`, Google-native virtual
+   exports (`ufs.gdrive.expandTypes`) + fake Drive server +
    registration + conformance suite + `drivers/all` + README.
 3. **Credential-derived read-only**: capability detection wired into write
    refusal + `ufs.readOnly` + tests.
 4. *(later)* **Write phase**: `CreateFile`, `MkdirAll`, `Remove`,
-   `RemoveAll`, `Rename`, `readWrite: true`, native-format export.
+   `RemoveAll`, `Rename`, `readWrite: true`.
 
 ## Decisions
 
 1. Scheme: `gdrive://`.
-2. Credentials: file paths (`ufs.credentialFile`) and `ufs.apiKey` may
+2. Credentials: file paths (`ufs.credential`) and `ufs.apiKey` may
    appear in the URI; raw access tokens are env-only
    (`UFS_GDRIVE_ACCESS_TOKEN`), since URIs end up in logs and mount
    tables.
-3. Google-native files: phase 1 returns a clear "not directly readable"
-   error from `Open`/`ReadFile`; the export mapping is a follow-up.
+3. Google-native files: exposed as virtual files with the export
+   extension (`Budget.xlsx` for a Sheet); `ufs.gdrive.expandTypes`
+   expands them to one virtual file per supported export format.
 4. Duplicate names in a folder: disambiguate with Drive's own `(N)`
    convention so both entries stay reachable (see Path model).

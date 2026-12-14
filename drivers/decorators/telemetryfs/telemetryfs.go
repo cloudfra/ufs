@@ -184,6 +184,7 @@ const (
 	opMkdir
 	opCopyFile
 	opWriteFile
+	opExternalPath
 	numOperations
 )
 
@@ -212,9 +213,10 @@ var operationNames = [numOperations]string{
 	opLink:      "link",
 	// "mkdir" is MkdirAll's, after the op its path errors carry, so the
 	// single-level Mkdir is told apart by its own name.
-	opMkdir:     "mkdir.single",
-	opCopyFile:  "copy",
-	opWriteFile: "writefile",
+	opMkdir:        "mkdir.single",
+	opCopyFile:     "copy",
+	opWriteFile:    "writefile",
+	opExternalPath: "externalPath",
 }
 
 // errorClass groups errors into the few values reported as error.type.

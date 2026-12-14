@@ -51,7 +51,7 @@ is github.com/cloudfra/ufs.
 | WriteFS       | Read-write; extends ReadFS with Create, MkdirAll, Remove, RemoveAll                            |
 | FS            | ufs.FS — extends types.WriteFS with Rename (RenameFS); what nestFS and most backends implement |
 | Watcher       | Optional; recursive directory change notifications via Watch                                   |
-| BatchCreateFS | Optional; writes several whole files atomically via BatchCreate                                |
+| BatchCreateFS | Optional; writes several whole files in one call via BatchCreate                               |
 
 ### Factory
 
@@ -237,8 +237,9 @@ Link, ClosestParent, Watch) as one rpc each. The server answers an optional rpc
 through `drivers/polyfills`, so an emulation runs beside the data and a method
 the served FS lacks comes back as `errors.ErrUnsupported`
 (`ufserrors.NewUnimplemented` wraps it, and it travels as
-`codes.Unimplemented`). BatchCreate has no rpc: a client cannot know when it is
-built whether the served FS keeps the all-or-none promise. Hosts put
+`codes.Unimplemented`). BatchCreate has no rpc: its value is a whole-batch
+fast path the served FS may or may not offer, which a client cannot tell
+across the wire. Hosts put
 `grpcfs.ServerOptions()` on their `grpc.Server` (message ceiling, keepalive
 policy) and call `Server.Shutdown` before `GracefulStop`, since Watch streams
 otherwise keep it waiting; `grpcfs.DialOptions()` is the matching client side
@@ -288,9 +289,9 @@ or below `oldPath` and stale ones at `newPath`. New drivers are covered by
 func BatchCreate(fsys fs.FS, files ...BatchFile) error
 ```
 
-`BatchCreateFS` is optional and only for file systems that can write a batch
-atomically (all files or none, readers never see part of it), such as one
-database transaction; implementations may commit concurrent batches together.
+`BatchCreateFS` is an optimization, not a promise: it writes a batch in one call
+instead of one per file, and a failed batch may leave part of it written, exactly
+like the fallback; implementations may commit concurrent batches together.
 `ops.BatchCreate` is the entry point: it uses `BatchCreateFS` when present and
 otherwise has `drivers/polyfills` write each file with `OpenFileFS` or
 `CreateFileFS`, asking `ChmodFS` for `Perm` only when that write did not already
@@ -302,9 +303,9 @@ name writes nothing, and a write failure is an `*fs.PathError` for
 `OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because
 whether it can write at all depends only on which optional interfaces the file
 system implements; `ufs.BatchCreate` is the same call for a caller holding a
-`WriteFS`. nestFS stays out of `BatchCreateFS`: a batch may cross mounts, where
-no atomicity spans. `BatchCreate` in `drivers/testing` covers the interface for
-`WriteFS` drivers.
+`WriteFS`. nestFS implements it: it splits a batch among the file systems its
+names resolve to and writes each part where it lives, one call per file system.
+`BatchCreate` in `drivers/testing` covers the interface for `WriteFS` drivers. 6ac6e3d (nestfs: write a batch to each file system that holds part of it)
 
 ### Concurrency
 

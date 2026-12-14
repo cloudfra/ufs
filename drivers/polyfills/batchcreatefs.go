@@ -31,11 +31,12 @@ import (
 // [types.ValidateBatchFiles] before the first write, so a bad or repeated name
 // at the end of the batch cannot leave the files before it written.
 //
-// fsys's own [types.BatchCreateFS] implementation is used when it has one, so
-// the batch keeps its atomicity. Otherwise the files are written one at a time
-// with [types.OpenFileFS] or [types.CreateFileFS], which is not atomic: an
-// error partway through leaves the files before it written. A file system that
-// implements neither gets an unimplemented error.
+// fsys's own [types.BatchCreateFS] implementation is used when it has one,
+// because that is the whole-batch path the file system offers and it may be the
+// cheaper one. Neither path is all or none: an error partway through a batch
+// leaves the files before it written, whether the file system wrote the batch
+// itself or the emulation wrote it a file at a time. A file system that
+// implements neither of the write interfaces gets an unimplemented error.
 //
 // [types.BatchFile.Perm] is applied wherever the file system can take a mode: as
 // the file is opened or created, and afterwards with [types.ChmodFS] when the

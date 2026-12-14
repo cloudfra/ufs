@@ -30,9 +30,11 @@ import (
 // BatchCreate verifies [ufs.BatchCreate], which uses the file system's own
 // BatchCreate when it has one: files are written with their parent
 // directories, replace existing files, and a name that is invalid or repeated
-// fails before anything is written. A batch that fails on a file system that
-// implements [types.BatchCreateFS] must write nothing. Its files are kept
-// below "bc", apart from anything a test backend is seeded with.
+// fails before anything is written. A failed batch may have written the files
+// before the one that failed, so the cases that check what a failure leaves
+// behind run only when args.BatchAtomic says the file system commits a whole
+// batch or nothing. Its files are kept below "bc", apart from anything a test
+// backend is seeded with.
 func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteFS) {
 	t.Run("BatchCreate", func(t *testing.T) {
 		t.Parallel()
@@ -127,24 +129,17 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			assertBatchFiles(t, fsys, want)
 		})
 
-		invalid := []struct {
-			name    string
-			invalid string
-		}{
-			{name: "InvalidPath", invalid: "../x.txt"},
-			{name: "Root", invalid: "."},
-		}
-		for _, tc := range invalid {
-			t.Run(tc.name, func(t *testing.T) {
+		for _, invalidName := range append(invalidPaths, ".") {
+			t.Run(pathLabel(invalidName), func(t *testing.T) {
 				t.Parallel()
 				fsys := newBatchFS(t, createFS)
 				err := ufs.BatchCreate(fsys,
 					types.BatchFile{Name: "bc/ok.txt", Data: []byte("ok")},
-					types.BatchFile{Name: tc.invalid, Data: []byte("bad")},
+					types.BatchFile{Name: invalidName, Data: []byte("bad")},
 				)
 				var pathErr *fs.PathError
-				if !errors.Is(err, fs.ErrInvalid) || !errors.As(err, &pathErr) || pathErr.Path != tc.invalid {
-					t.Fatalf("BatchCreate(%q) = %v, want an *fs.PathError for it wrapping %v", tc.invalid, err, fs.ErrInvalid)
+				if !errors.Is(err, fs.ErrInvalid) || !errors.As(err, &pathErr) || pathErr.Path != invalidName {
+					t.Fatalf("BatchCreate(%q) = %v, want an *fs.PathError for it wrapping %v", invalidName, err, fs.ErrInvalid)
 				}
 				if _, err := fsys.Stat("bc/ok.txt"); !errors.Is(err, fs.ErrNotExist) {
 					t.Errorf("Stat(bc/ok.txt) = %v, want %v: nothing is written before an invalid name", err, fs.ErrNotExist)
@@ -229,7 +224,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 					t.Errorf("Stat(bc/dir) = %v, %v, want a directory", info, err)
 				}
 				assertBatchFiles(t, fsys, map[string]string{"bc/file.txt": "file"})
-				if _, ok := fsys.(types.BatchCreateFS); !ok {
+				if !args.BatchAtomic {
 					return
 				}
 				if _, err := fsys.Stat("bc/first.txt"); !errors.Is(err, fs.ErrNotExist) {
@@ -272,7 +267,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				if info, err := fsys.Stat("bc"); err != nil || !info.IsDir() {
 					t.Errorf("Stat(bc) = %v, %v, want a directory", info, err)
 				}
-				if _, ok := fsys.(types.BatchCreateFS); !ok {
+				if !args.BatchAtomic {
 					return
 				}
 				for _, name := range []string{"bc/first.txt", "bc/x.txt", "bc/x.txt/a.txt"} {

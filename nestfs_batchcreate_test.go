@@ -25,19 +25,17 @@ import (
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
-// TestNestFSBatchCreateNotAtomic pins that nestFS stays out of
-// [types.BatchCreateFS]. The interface promises that a failed batch wrote
-// nothing, and a nest cannot keep that promise: one batch can name files below
-// several mounts, each of which commits for itself, and the nest holds no
-// rollback for the mounts that already wrote. The interface says a file system
-// that cannot be atomic must not implement it, so that [BatchCreate] falls back
-// to writing one file at a time, which is what a nest needs anyway to route each
-// name to the mount that holds it.
-func TestNestFSBatchCreateNotAtomic(t *testing.T) {
+// TestNestFSBatchCreateImplemented pins that nestFS is a [types.BatchCreateFS].
+// The interface only asks a file system to write a batch it owns, not to keep a
+// failed batch from leaving part of it written, and a nest can hold that up: it
+// splits the batch among the file systems its names resolve to and writes each
+// part where it lives, so a batch whose names run below one mount after another
+// costs one write per mount instead of one per file.
+func TestNestFSBatchCreateImplemented(t *testing.T) {
 	t.Parallel()
 	var fsys any = mustNestFS(t, "memory://")
-	if _, ok := fsys.(types.BatchCreateFS); ok {
-		t.Fatal("nestFS implements types.BatchCreateFS, which promises a batch is atomic across its mounts")
+	if _, ok := fsys.(types.BatchCreateFS); !ok {
+		t.Fatal("nestFS does not implement types.BatchCreateFS, which no longer promises more than a nest can keep")
 	}
 }
 
@@ -172,4 +170,63 @@ func TestNestFSBatchCreateRefusedBeforeWriting(t *testing.T) {
 	if err := BatchCreate(closed, types.BatchFile{Name: "gone.txt", Data: []byte("x")}); !errors.Is(err, fs.ErrClosed) {
 		t.Errorf("BatchCreate of a closed nest = %v, want fs.ErrClosed", err)
 	}
+}
+
+// TestNestFSBatchCreatePerMountWrite writes one batch that names the base and
+// names below a mount of a local directory: the part below the mount lands in
+// that directory, parents included, and its Perm arrives there because the
+// mount's own file system takes the whole group at once.
+func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	fsys, err := NewFSBuilder("memory://").MountFS("loc", mustBaseFS(t, dir)).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+
+	ufsTesting.Must(t, BatchCreate(fsys,
+		types.BatchFile{Name: "base.txt", Data: []byte("base")},
+		types.BatchFile{Name: "loc/mode.txt", Data: []byte("mode"), Perm: 0o600},
+		types.BatchFile{Name: "loc/deep/nest/b.txt", Data: []byte("deep")},
+	))
+	assertFileContent(t, fsys, "base.txt", "base")
+	assertFileContent(t, fsys, "loc/mode.txt", "mode")
+	assertFileContent(t, fsys, "loc/deep/nest/b.txt", "deep")
+
+	hostData, err := osutil.ReadFile(filepath.Join(dir, "deep", "nest", "b.txt"))
+	ufsTesting.Must(t, err)
+	if string(hostData) != "deep" {
+		t.Errorf("the local directory holds %q at deep/nest/b.txt, want %q", hostData, "deep")
+	}
+	info, err := osutil.Stat(filepath.Join(dir, "mode.txt"))
+	ufsTesting.Must(t, err)
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("the local directory holds mode %v at mode.txt, want %v", info.Mode().Perm(), fs.FileMode(0o600))
+	}
+	if _, err := osutil.ReadFile(filepath.Join(dir, "base.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("base.txt reached the local directory, want it kept in the memory base: %v", err)
+	}
+}
+
+// TestNestFSBatchCreateNoRollbackAcrossMounts checks what a nest does not do:
+// when the part of a batch below a read-only mount fails, the part already
+// written to the base stays written. A nest has no rollback to offer the file
+// systems it spans, so a failure leaves exactly what the writes so far left.
+func TestNestFSBatchCreateNoRollbackAcrossMounts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ufsTesting.Must(t, osutil.WriteFile(filepath.Join(dir, "data.zip"), makeTestZip(t, "inside")))
+	fsys := mustNestFS(t, dir)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+
+	err := BatchCreate(fsys,
+		types.BatchFile{Name: "host/kept.txt", Data: []byte("kept")},
+		types.BatchFile{Name: "data.zip.d/in.txt", Data: []byte("cannot write")},
+		types.BatchFile{Name: "host/never.txt", Data: []byte("never")},
+	)
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("BatchCreate over a read-only mount = %v, want fs.ErrPermission", err)
+	}
+	assertFileContent(t, fsys, "host/kept.txt", "kept")
+	assertNotExist(t, fsys, "host/never.txt")
+	assertFileContent(t, fsys, "data.zip.d/in.txt", "inside")
 }

@@ -30,11 +30,11 @@ import (
 // BatchCreate verifies [ufs.BatchCreate], which uses the file system's own
 // BatchCreate when it has one: files are written with their parent
 // directories, replace existing files, and a name that is invalid or repeated
-// fails before anything is written. A failed batch may have written the files
-// before the one that failed, so the cases that check what a failure leaves
-// behind run only when args.BatchAtomic says the file system commits a whole
-// batch or nothing. Its files are kept below "bc", apart from anything a test
-// backend is seeded with.
+// fails before anything is written. A failed batch may have left part of it
+// written, in an order a caller cannot predict from the list, so the cases
+// that check what a failure leaves behind run only when args.BatchAtomic says
+// the file system commits a whole batch or nothing. Its files are kept below
+// "bc", apart from anything a test backend is seeded with.
 func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteFS) {
 	t.Run("BatchCreate", func(t *testing.T) {
 		t.Parallel()

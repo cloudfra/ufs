@@ -27,23 +27,24 @@ import (
 
 var _ types.BatchCreateFS = (*nestFS)(nil)
 
-// batchGroup is the part of a batch that one mounted file system holds. name
-// and subName spell the group's first file both ways, which is enough for
-// [rewritePathError] to put the caller's path back into an error that the
-// file system reports for one of its own.
+// batchGroup is the part of a batch that one file system holds, with its
+// names already rewritten to that file system. name and subName spell the
+// group's first file both ways, which is enough for [rewritePathError] to put
+// the caller's path back into an error that the file system reports for one of
+// its own.
 type batchGroup struct {
-	owner   *nestFS
 	name    string
 	subName string
 	files   []types.BatchFile
 }
 
 // BatchCreate is [types.BatchCreateFS]. Every name is checked before any of
-// the batch is written; the files then go to the file system each name
-// resolves to, in the order the names appear: consecutive names one file
-// system holds are written with a single call to it instead of one per file.
-// What an earlier file system wrote stays written when a later one refuses:
-// no all-or-none promise is possible across mounts, and a failure leaves the
+// the batch is written. Each file system that holds part of the batch is
+// asked once for the whole part, in the order of the first name it holds, so
+// a name later in the batch that belongs to an already-written file system
+// lands before a name earlier in the batch that belongs to a later one. What
+// an earlier file system wrote stays written when a later one refuses: no
+// all-or-none promise is possible across mounts, and a failure leaves the
 // same state the [BatchCreate] fallback would.
 //
 // A part is written through the owner nest's own base file system rather
@@ -54,39 +55,39 @@ func (fsys *nestFS) BatchCreate(files []types.BatchFile) error {
 	if err := types.ValidateBatchFiles(types.OpBatchCreate, files); err != nil {
 		return err
 	}
-	var groups []*batchGroup
+	parts := make(map[*nestFS]*batchGroup, len(files))
+	// Map iteration is not an order, and the order the parts are written in
+	// is observable through what a failed batch leaves behind, so order
+	// records the owners in the order their first names appear.
+	var order []*nestFS
 	for _, file := range files {
 		owner, subName, err := fsys.getFSAndSubpath(file.Name)
 		if err != nil {
 			return err
 		}
-		var group *batchGroup
-		if len(groups) > 0 {
-			if last := groups[len(groups)-1]; last.owner == owner {
-				group = last
-			}
+		part, ok := parts[owner]
+		if !ok {
+			part = &batchGroup{name: file.Name, subName: subName}
+			parts[owner] = part
+			order = append(order, owner)
 		}
-		if group == nil {
-			group = &batchGroup{owner: owner, name: file.Name, subName: subName}
-			groups = append(groups, group)
-		}
-		group.files = append(group.files, types.BatchFile{
+		part.files = append(part.files, types.BatchFile{
 			Name: subName,
 			Data: file.Data,
 			Perm: file.Perm,
 		})
 	}
-	for _, group := range groups {
-		owner := group.owner
+	for _, owner := range order {
+		part := parts[owner]
 		owner.mu.RLock()
 		if owner.closed.Load() {
 			owner.mu.RUnlock()
-			return ufserrors.NewPathError(types.OpBatchCreate, group.name, fs.ErrClosed)
+			return ufserrors.NewPathError(types.OpBatchCreate, part.name, fs.ErrClosed)
 		}
-		err := polyfills.BatchCreate(owner.fsys, group.files)
+		err := polyfills.BatchCreate(owner.fsys, part.files)
 		owner.mu.RUnlock()
 		if err != nil {
-			return rewritePathError(err, group.name, group.subName)
+			return rewritePathError(err, part.name, part.subName)
 		}
 	}
 	return nil

@@ -204,10 +204,14 @@ func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
 	}
 }
 
-// TestNestFSBatchCreateNoRollbackAcrossMounts checks what a nest does not do:
-// when the part of a batch below a read-only mount fails, the part already
-// written to the base stays written. A nest has no rollback to offer the file
-// systems it spans, so a failure leaves exactly what the writes so far left.
+// TestNestFSBatchCreateNoRollbackAcrossMounts checks what a nest does not do.
+// A nest asks each file system holding part of a batch for that whole part,
+// in the order of the first name it holds, and a failed batch is not
+// transactional across those parts: the base is asked first and takes
+// host/early.txt and host/late.txt together, so late.txt — a name after the
+// one that fails below the read-only mount — is already written when the
+// failure is reported. What a failed batch leaves on disk is not something a
+// caller can predict from the list.
 func TestNestFSBatchCreateNoRollbackAcrossMounts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -216,14 +220,55 @@ func TestNestFSBatchCreateNoRollbackAcrossMounts(t *testing.T) {
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
 	err := BatchCreate(fsys,
-		types.BatchFile{Name: "host/kept.txt", Data: []byte("kept")},
+		types.BatchFile{Name: "host/early.txt", Data: []byte("early")},
 		types.BatchFile{Name: "data.zip.d/in.txt", Data: []byte("cannot write")},
-		types.BatchFile{Name: "host/never.txt", Data: []byte("never")},
+		types.BatchFile{Name: "host/late.txt", Data: []byte("late")},
 	)
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("BatchCreate over a read-only mount = %v, want fs.ErrPermission", err)
 	}
-	assertFileContent(t, fsys, "host/kept.txt", "kept")
-	assertNotExist(t, fsys, "host/never.txt")
+	assertFileContent(t, fsys, "host/early.txt", "early")
+	assertFileContent(t, fsys, "host/late.txt", "late")
 	assertFileContent(t, fsys, "data.zip.d/in.txt", "inside")
+}
+
+// TestNestFSBatchCreateOneCallPerFileSystem writes one batch whose names
+// alternate between the base and a local directory mount, with the last name
+// one the mount cannot hold. Each file system is asked once for its whole
+// part, in the order of the first name it holds: the base part carries both
+// of its names, including second.txt which comes after a mount name, and the
+// mount part runs in order up to its failure, which stops that file system
+// alone.
+func TestNestFSBatchCreateOneCallPerFileSystem(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	mounted := t.TempDir()
+	fsys, err := NewFSBuilder(base).MountFS("loc", mustBaseFS(t, mounted)).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+
+	err = BatchCreate(fsys,
+		types.BatchFile{Name: "first.txt", Data: []byte("first")},
+		types.BatchFile{Name: "loc/deep/a.txt", Data: []byte("a")},
+		types.BatchFile{Name: "second.txt", Data: []byte("second")},
+		types.BatchFile{Name: "loc/deep/a.txt/bad.txt", Data: []byte("bad")},
+	)
+	if err == nil {
+		t.Fatal("BatchCreate with a name below a file = nil, want an error")
+	}
+	for name, want := range map[string]string{"first.txt": "first", "second.txt": "second"} {
+		hostData, err := osutil.ReadFile(filepath.Join(base, name))
+		ufsTesting.Must(t, err)
+		if string(hostData) != want {
+			t.Errorf("the base directory holds %q at %s, want %q", hostData, name, want)
+		}
+	}
+	hostData, err := osutil.ReadFile(filepath.Join(mounted, "deep", "a.txt"))
+	ufsTesting.Must(t, err)
+	if string(hostData) != "a" {
+		t.Errorf("the mount directory holds %q at deep/a.txt, want %q", hostData, "a")
+	}
+	if _, err := osutil.ReadFile(filepath.Join(mounted, "deep", "a.txt", "bad.txt")); err == nil {
+		t.Error("the mount directory holds deep/a.txt/bad.txt, want the part stopped at its failing name")
+	}
 }

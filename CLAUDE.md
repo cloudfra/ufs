@@ -292,6 +292,9 @@ func BatchCreate(fsys fs.FS, files ...BatchFile) error
 `BatchCreateFS` is an optimization, not a promise: it writes a batch in one call
 instead of one per file, and a failed batch may leave part of it written, exactly
 like the fallback; implementations may commit concurrent batches together.
+Because the batch is not transactional, the write order is also the order a
+failure stops at, and it is not the caller's order when the file system routes
+names: what a failed batch left is not predictable from the list.
 `ops.BatchCreate` is the entry point: it uses `BatchCreateFS` when present and
 otherwise has `drivers/polyfills` write each file with `OpenFileFS` or
 `CreateFileFS`, asking `ChmodFS` for `Perm` only when that write did not already
@@ -303,9 +306,10 @@ name writes nothing, and a write failure is an `*fs.PathError` for
 `OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because
 whether it can write at all depends only on which optional interfaces the file
 system implements; `ufs.BatchCreate` is the same call for a caller holding a
-`WriteFS`. nestFS implements it: it splits a batch among the file systems its
-names resolve to and writes each part where it lives, one call per file system.
-`BatchCreate` in `drivers/testing` covers the interface for `WriteFS` drivers. 6ac6e3d (nestfs: write a batch to each file system that holds part of it)
+`WriteFS`. nestFS implements it: it asks each file system holding part of a
+batch once for that whole part, in the order of the first name it holds.
+`BatchCreate` in `drivers/testing` covers the interface for `WriteFS` drivers.
+>>>>>>> ed39cde (nestfs: ask each file system holding part of a batch once)
 
 ### Concurrency
 

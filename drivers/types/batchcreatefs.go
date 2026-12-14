@@ -24,11 +24,15 @@ package types
 type BatchCreateFS interface {
 	SimpleFS
 
-	// BatchCreate writes every file in files, in order. Missing parent
-	// directories are created, an existing file is replaced, names must be
-	// unique within one batch, and an empty batch does nothing.
-	// [BatchFile.Perm] is applied where the file system can take a mode, and
-	// otherwise the file keeps whatever mode the file system chose.
+	// BatchCreate writes every file in files. Within the part a single file
+	// system writes, the files go in the order they appear in files; a file
+	// system that routes names to others, such as a nest with mounts, writes
+	// each part separately, so the order across those parts is not the
+	// caller's order. Missing parent directories are created, an existing
+	// file is replaced, names must be unique within one batch, and an empty
+	// batch does nothing. [BatchFile.Perm] is applied where the file system
+	// can take a mode, and otherwise the file keeps whatever mode the file
+	// system chose.
 	//
 	// It returns an [*fs.PathError] for the first file that fails: one
 	// wrapping [fs.ErrInvalid] if its name is invalid, is the root or repeats
@@ -39,13 +43,16 @@ type BatchCreateFS interface {
 	// file system unchanged.
 	//
 	// BatchCreate is not required to be atomic: when it returns an error, any
-	// prefix of the batch may already be written. A file system may commit
+	// part of the batch may already be written. Because the batch is not
+	// transactional, the order the writes happen in is also the order a
+	// failure stops at, so which files a failed batch left written is not
+	// something a caller can predict from the list. A file system may commit
 	// the batch all at once when its back end allows it, and may write it a
 	// file at a time otherwise; a reader may see either, and may catch up
 	// while a failure is still being reported. A file system that routes
-	// names to others, such as a nest with mounts, can write one batch to
-	// each file system that holds part of it, and the files already written
-	// to one stay written when a later file system refuses.
+	// names to others can write one batch to each file system that holds
+	// part of it, and the files already written to one stay written when a
+	// later file system refuses.
 	//
 	// It must be safe to call from several goroutines, and an implementation
 	// may commit concurrent batches together.

@@ -266,11 +266,12 @@ var chtimesMissingCases = []string{
 
 // chtimesConflictCases are names that run into a regular file on the way down,
 // where the lookup needed a directory. Which error that is stays open here for
-// the same reason dirFileConflictCases leaves it open: a store that keeps its
-// nodes by full path, as *core.memFS does, cannot tell a name below a regular
-// file from a name that is nowhere at all, while a kernel-backed file system
-// reports the OS's ENOTDIR. What is settled is that the call fails, reports an
-// *fs.PathError, and changes nothing.
+// the same reason DirFileConflicts leaves a refusal under a regular file to the
+// file system's own table of wants: a store that keeps its nodes by full path, as
+// *core.memFS does, cannot tell a name below a regular file from a name that is
+// nowhere at all, while a kernel-backed file system reports the OS's ENOTDIR.
+// What is settled is that the call fails, reports an *fs.PathError, and changes
+// nothing.
 var chtimesConflictCases = []string{
 	"t/file.txt/below",
 	"t/file.txt/below/deeper",

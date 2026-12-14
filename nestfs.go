@@ -57,7 +57,7 @@ type FSArgs struct {
 var (
 	_ FS                        = (*nestFS)(nil)
 	_ fs.GlobFS                 = (*nestFS)(nil)
-	_ AbsPathGetter             = (*nestFS)(nil)
+	_ types.ExternalPathGetFS   = (*nestFS)(nil)
 	_ types.MountedArchiveDirFS = (*nestFS)(nil)
 	_ types.DeviceInfoGet       = (*mountMap)(nil)
 )
@@ -452,7 +452,7 @@ func (fsys *nestFS) mountArchive(name string) (*nestFS, error) {
 	// path, any other one through an open file.
 	var absName string
 	var onHost bool
-	if hostFS, ok := fsys.fsys.(AbsPathGetter); ok {
+	if hostFS, ok := fsys.fsys.(types.ExternalPathGetFS); ok {
 		// The closed check and the call into the base file system are one
 		// section under fsys.mu. The fsys.Open fallback below stays outside
 		// any section: it is a nest-level operation that guards the base at
@@ -463,7 +463,7 @@ func (fsys *nestFS) mountArchive(name string) (*nestFS, error) {
 			fsys.mu.RUnlock()
 			return nil, ufserrors.NewPathError(types.OpMount, name, fs.ErrClosed)
 		}
-		hostPath, err := hostFS.GetAbsPath(name)
+		hostPath, err := hostFS.ExternalPath(name)
 		fsys.mu.RUnlock()
 		if err == nil {
 			absName = hostPath

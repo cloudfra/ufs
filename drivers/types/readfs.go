@@ -34,8 +34,6 @@ type ReadFS interface {
 
 	DeviceInfoGet
 
-	// TODO: Implement ExternalPathGet
-
 	URIGet
 
 	ComparableFS

@@ -242,7 +242,7 @@ server.Wait() // until unmounted or ctx is canceled
 
 Functions that work on any `fs.FS`, using a backend's faster native
 implementation when it has one. They live in `github.com/cloudfra/ufs/ops`,
-except `ufs.AbsPath`:
+except `ufs.ExternalPath`:
 
 | Function                                     | Purpose                                                                            |
 | :------------------------------------------- | :--------------------------------------------------------------------------------- |
@@ -253,7 +253,7 @@ except `ufs.AbsPath`:
 | `ops.Walk`                                   | Walk a tree, skipping directories by glob and optionally descending into archives. |
 | `ops.Remove`, `ops.RemoveAll`                | Delete from any file system that supports it.                                      |
 | `ops.Rename`, `ops.RenameByCopy`             | Rename within one file system, or between two by copying.                          |
-| `ufs.AbsPath`                                | Resolve a virtual path to a real path on the host, when there is one.              |
+| `ufs.ExternalPath`                           | Resolve a virtual path to a real path on the host, when there is one.              |
 
 ### Change notifications
 

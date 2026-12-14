@@ -50,7 +50,7 @@ func init() {
 type localFSInterface interface {
 	types.WriteFS
 	fs.GlobFS
-	ufs.AbsPathGetter
+	types.ExternalPathGetFS
 }
 
 type localFS struct {

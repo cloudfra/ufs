@@ -19,36 +19,37 @@ import (
 	"testing"
 
 	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 // hostFS is a file system defined outside of the ufs package that reports
-// host paths through [ufs.AbsPathGetter].
+// host paths through [types.ExternalPathGetFS].
 type hostFS struct {
 	err error
 }
 
-var _ ufs.AbsPathGetter = hostFS{}
+var _ types.ExternalPathGetFS = hostFS{}
 
-func (fsys hostFS) GetAbsPath(name string) (string, error) {
+func (fsys hostFS) ExternalPath(name string) (string, error) {
 	return "/host/" + name, fsys.err
 }
 
-// TestAbsPathUsesAbsPathGetter checks that AbsPath resolves names through a
-// file system from another package that implements AbsPathGetter, and passes
-// its error on.
-func TestAbsPathUsesAbsPathGetter(t *testing.T) {
+// TestExternalPathUsesExternalPathGetFS checks that ExternalPath resolves names
+// through a file system from another package that implements
+// [types.ExternalPathGetFS], and passes its error on.
+func TestExternalPathUsesExternalPathGetFS(t *testing.T) {
 	t.Parallel()
 
-	got, err := ufs.AbsPath(hostFS{}, "file.txt")
+	got, err := ufs.ExternalPath(hostFS{}, "file.txt")
 	if err != nil {
-		t.Fatalf("AbsPath() = %v, want nil", err)
+		t.Fatalf("ExternalPath() = %v, want nil", err)
 	}
 	if want := "/host/file.txt"; got != want {
-		t.Errorf("AbsPath() = %q, want %q", got, want)
+		t.Errorf("ExternalPath() = %q, want %q", got, want)
 	}
 
 	wantErr := errors.New("not on the host")
-	if _, err := ufs.AbsPath(hostFS{err: wantErr}, "file.txt"); !errors.Is(err, wantErr) {
-		t.Errorf("AbsPath() = %v, want %v", err, wantErr)
+	if _, err := ufs.ExternalPath(hostFS{err: wantErr}, "file.txt"); !errors.Is(err, wantErr) {
+		t.Errorf("ExternalPath() = %v, want %v", err, wantErr)
 	}
 }

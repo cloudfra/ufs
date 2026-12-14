@@ -14,8 +14,8 @@
 
 package ufs
 
-// GetAbsPath is [AbsPathGetter], given to the wrapped file system when it
-// answers it.
+// ExternalPath is [types.ExternalPathGetFS], given to the wrapped file system
+// when it answers it.
 
 import (
 	"io/fs"
@@ -24,21 +24,21 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-func (fsys *nestFS) GetAbsPath(name string) (string, error) {
-	if err := fsys.validPath(types.OpAbsPath, name); err != nil {
+func (fsys *nestFS) ExternalPath(name string) (string, error) {
+	if err := fsys.validPath(types.OpExternalPath, name); err != nil {
 		return "", err
 	}
-	if rfs, ok := fsys.fsys.(AbsPathGetter); ok {
+	if rfs, ok := fsys.fsys.(types.ExternalPathGetFS); ok {
 		// The closed check and the lookup in the wrapped file system are one
 		// critical section with respect to this nest's Close.
 		fsys.mu.RLock()
 		if fsys.closed.Load() {
 			fsys.mu.RUnlock()
-			return "", ufserrors.NewPathError(types.OpAbsPath, name, fs.ErrClosed)
+			return "", ufserrors.NewPathError(types.OpExternalPath, name, fs.ErrClosed)
 		}
-		abs, err := rfs.GetAbsPath(name)
+		ext, err := rfs.ExternalPath(name)
 		fsys.mu.RUnlock()
-		return abs, err
+		return ext, err
 	}
-	return "", realAbsPathNotSupported(fsys, name)
+	return "", externalPathNotSupported(fsys, name)
 }

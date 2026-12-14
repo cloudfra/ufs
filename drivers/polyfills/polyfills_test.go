@@ -152,6 +152,15 @@ func (s *store) create(name string) (types.File, error) {
 	return s.openFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0)
 }
 
+// chmod sets the permissions of a stored file, as a ChmodFS would.
+func (s *store) chmod(name string, mode fs.FileMode) error {
+	if _, ok := s.files[name]; !ok {
+		return &fs.PathError{Op: "chmod", Path: name, Err: fs.ErrNotExist}
+	}
+	s.perms[name] = mode
+	return nil
+}
+
 func (s *store) openFile(name string, flag int, perm fs.FileMode) (types.File, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
@@ -279,6 +288,14 @@ type createMkdirFS struct{ *store }
 func (f createMkdirFS) Open(name string) (fs.File, error)         { return f.open(name) }
 func (f createMkdirFS) Create(name string) (types.File, error)    { return f.create(name) }
 func (f createMkdirFS) Mkdir(name string, perm fs.FileMode) error { return f.mkdir(name, perm) }
+
+// createChmodFS implements [types.CreateFileFS] and [types.ChmodFS], a file
+// system whose Create takes no mode but that can be asked for one afterwards.
+type createChmodFS struct{ *store }
+
+func (f createChmodFS) Open(name string) (fs.File, error)         { return f.open(name) }
+func (f createChmodFS) Create(name string) (types.File, error)    { return f.create(name) }
+func (f createChmodFS) Chmod(name string, mode fs.FileMode) error { return f.chmod(name, mode) }
 
 // fakeDir is the fs.File returned for a directory.
 type fakeDir struct{ name string }

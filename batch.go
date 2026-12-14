@@ -15,6 +15,7 @@
 package ufs
 
 import (
+	"errors"
 	"io/fs"
 	"path"
 
@@ -25,9 +26,11 @@ import (
 
 // BatchCreate writes files to fsys as described by [BatchCreateFS]. It calls
 // fsys.BatchCreate when fsys implements [BatchCreateFS]. Otherwise it checks
-// every name first and then writes each file with MkdirAll and Create. That
-// is not atomic: an error can leave the files before it written. Perm is not
-// applied, since Create takes no permissions.
+// every name first and then writes each file with MkdirAll and Create, and
+// sets the mode afterwards with Chmod when fsys implements [types.ChmodFS]: a
+// file that names no Perm asks for 0o600, and a file system that cannot carry
+// out a Chmod keeps whatever mode Create chose. That is not atomic: an error
+// can leave the files before it written.
 //
 // Writing a single file with BatchCreate costs one operation on a file system
 // that implements [BatchCreateFS], such as a single transaction, instead of
@@ -47,8 +50,9 @@ func BatchCreate(fsys types.WriteFS, files ...types.BatchFile) error {
 	return nil
 }
 
-// createBatchFile writes file to fsys with MkdirAll and Create.
-func createBatchFile(fsys types.WriteFS, file types.BatchFile) (err error) {
+// createBatchFile writes file to fsys with MkdirAll and Create, and when fsys
+// can change permissions, sets the mode the batch asked for with Chmod.
+func createBatchFile(fsys types.WriteFS, file types.BatchFile) error {
 	if dir := path.Dir(file.Name); !pathutil.IsCwd(dir) {
 		if err := fsys.MkdirAll(dir, fs.ModePerm); err != nil {
 			return err
@@ -58,11 +62,33 @@ func createBatchFile(fsys types.WriteFS, file types.BatchFile) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		err = ufserrors.Join(err, f.Close())
-	}()
-	_, err = f.Write(file.Data)
-	return err
+	if _, err := f.Write(file.Data); err != nil {
+		return ufserrors.Join(err, f.Close())
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	// Chmod runs after the handle is closed, so a file system that only
+	// commits the content at Close has the file in place before the mode
+	// is set. A Chmod the file system says it does not support means it
+	// cannot take a mode, which the contract allows: the file keeps the
+	// mode Create gave. Any other Chmod error fails the entry.
+	if chmodFS, ok := fsys.(types.ChmodFS); ok {
+		if err := chmodFS.Chmod(file.Name, batchPerm(file)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			return err
+		}
+	}
+	return nil
+}
+
+// batchPerm returns the permission bits a batch file asks its file system to
+// set, 0o600 when the file names no mode, so a Chmod is never asked with zero
+// permission bits, which would clear the mode Create chose.
+func batchPerm(file types.BatchFile) fs.FileMode {
+	if perm := file.Perm & fs.ModePerm; perm != 0 {
+		return perm
+	}
+	return 0o600
 }
 
 // unwrapPathError returns the error inside err when err is an

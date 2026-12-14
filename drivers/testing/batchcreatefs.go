@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -150,6 +151,56 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				}
 			})
 		}
+
+		t.Run("Perm", func(t *testing.T) {
+			t.Parallel()
+			fsys := newBatchFS(t, createFS)
+			// A file that names no Perm asks for 0o600. A file system
+			// takes a mode where it has one to take it, and otherwise
+			// the file keeps the mode its Create chose, so the exact
+			// bits are only demanded of a file system that can say
+			// what it set. What no file system may do is write a file
+			// that cannot be read again.
+			err := ufs.BatchCreate(fsys,
+				types.BatchFile{Name: "bc/default.txt", Data: []byte("default")},
+				types.BatchFile{Name: "bc/mode.txt", Data: []byte("mode"), Perm: 0o600},
+			)
+			if err != nil {
+				t.Fatalf("BatchCreate() = %v, want nil", err)
+			}
+			assertBatchFiles(t, fsys, map[string]string{"bc/default.txt": "default", "bc/mode.txt": "mode"})
+			chmodFS, canChmod := fsys.(types.ChmodFS)
+			if !canChmod {
+				return
+			}
+			// The exact bits are asked only of a file system that
+			// answers Chmod for the very file BatchCreate wrote: a
+			// nest may implement Chmod while the file system holding
+			// the name cannot, and there the file keeps the mode
+			// Create chose, as allowed above. Setting mode.txt to
+			// the mode the batch already asked for changes nothing.
+			if err := chmodFS.Chmod("bc/mode.txt", 0o600); err != nil {
+				return
+			}
+			// Windows keeps only the read-only bit of a mode, so there
+			// writability is all that may be asked of the mode.
+			windows := runtime.GOOS == "windows"
+			for _, name := range []string{"bc/default.txt", "bc/mode.txt"} {
+				info, err := fsys.Stat(name)
+				if err != nil {
+					t.Fatalf("Stat(%q) = %v", name, err)
+				}
+				if windows {
+					if info.Mode().Perm()&0o200 == 0 {
+						t.Errorf("mode of %q = %v, want it writable by its owner", name, info.Mode().Perm())
+					}
+					continue
+				}
+				if info.Mode().Perm() != 0o600 {
+					t.Errorf("mode of %q = %v, want 0600: a file system that can take a mode takes the named Perm and the zero default alike", name, info.Mode().Perm())
+				}
+			}
+		})
 
 		if args.Bucket {
 			return

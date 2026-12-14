@@ -36,7 +36,7 @@ func (fsys *nestFS) ExternalPath(name string) (string, error) {
 	}
 	hostFS, ok := mountFS.fsys.(types.ExternalPathGetFS)
 	if !ok {
-		return "", externalPathNotSupported(fsys, name)
+		return "", types.ExternalPathNotSupported(name, fsys)
 	}
 	// The closed check and the call into the file system are one critical
 	// section with respect to that nest's Close.

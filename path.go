@@ -15,13 +15,9 @@
 package ufs
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
-
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
-	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 // ExternalPath returns the path that name has outside of fsys, when it has one.
@@ -39,16 +35,5 @@ func ExternalPath(fsys any, name string) (string, error) {
 	if err := pathutil.Validate(types.OpExternalPath, name); err != nil {
 		return "", err
 	}
-	if rfs, ok := fsys.(types.ExternalPathGetFS); ok {
-		return rfs.ExternalPath(name)
-	}
-	if rfs, ok := fsys.(*os.Root); ok {
-		return filepath.Join(rfs.Name(), name), nil
-	}
-
-	return "", externalPathNotSupported(fsys, name)
-}
-
-func externalPathNotSupported(fsys any, name string) error {
-	return ufserrors.NewPathError(types.OpExternalPath, name, fmt.Errorf("%q is not accessible outside of the virtual file system, %q", name, fsys))
+	return polyfills.ExternalPath(fsys, name)
 }

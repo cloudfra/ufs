@@ -174,8 +174,10 @@ func TestNestFSBatchCreateRefusedBeforeWriting(t *testing.T) {
 
 // TestNestFSBatchCreatePerMountWrite writes one batch that names the base and
 // names below a mount of a local directory: the part below the mount lands in
-// that directory, parents included, and its Perm arrives there because the
-// mount's own file system takes the whole group at once.
+// that directory, parents included, and the part in the base stays out of it.
+// The permission bits a written file comes back with are pinned in a
+// unix-tagged test, because a local directory on Windows reports no POSIX
+// permission bits at all.
 func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -196,11 +198,6 @@ func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
 	ufsTesting.Must(t, err)
 	if string(hostData) != "deep" {
 		t.Errorf("the local directory holds %q at deep/nest/b.txt, want %q", hostData, "deep")
-	}
-	info, err := osutil.Stat(filepath.Join(dir, "mode.txt"))
-	ufsTesting.Must(t, err)
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("the local directory holds mode %v at mode.txt, want %v", info.Mode().Perm(), fs.FileMode(0o600))
 	}
 	if _, err := osutil.ReadFile(filepath.Join(dir, "base.txt")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("base.txt reached the local directory, want it kept in the memory base: %v", err)

@@ -24,6 +24,8 @@ type BatchCreateFS interface {
 	// BatchCreate writes every file in files, in order. Missing parent
 	// directories are created, an existing file is replaced, names must be
 	// unique within one batch, and an empty batch does nothing.
+	// [BatchFile.Perm] is applied where the file system can take a mode, and
+	// otherwise the file keeps whatever mode the file system chose.
 	//
 	// It returns an [*fs.PathError] for the first file that fails: one
 	// wrapping [fs.ErrInvalid] if its name is invalid, is the root or repeats

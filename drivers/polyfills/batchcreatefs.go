@@ -15,6 +15,7 @@
 package polyfills
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -33,9 +34,11 @@ import (
 // fsys's own [types.BatchCreateFS] implementation is used when it has one, so
 // the batch keeps its atomicity. Otherwise the files are written one at a time
 // with [types.OpenFileFS] or [types.CreateFileFS], which is not atomic: an
-// error partway through leaves the files before it written. Only the
-// [types.OpenFileFS] path can apply [types.BatchFile.Perm], since Create takes
-// no permissions. A file system that implements none of them gets an
+// error partway through leaves the files before it written. [types.BatchFile.Perm]
+// is applied wherever the file system can take a mode: as the file is created
+// on the [types.OpenFileFS] path, and afterwards with [types.ChmodFS] on the
+// [types.CreateFileFS] path. A file system that implements none of them gets an
+// unimplemented error.
 // unimplemented error.
 //
 // Unlike [types.BatchCreateFS], the emulated paths are not atomic and create a
@@ -59,8 +62,13 @@ func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 }
 
 // batchCreateFromCreateFileFS writes the batch one file at a time with Create,
-// which takes no permission bits, so BatchFile.Perm is left alone.
+// which takes no permission bits, and then asks the file system's Chmod for
+// the mode — the batch's permission bits, or 0o600 when the batch names none,
+// so a Chmod is never asked with zero permission bits, which would clear the
+// mode Create chose. Without a Chmod the file system can carry out, the file
+// keeps whatever mode Create gave it.
 func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFile) error {
+	chmodFS, canChmod := fsys.(types.ChmodFS)
 	for _, file := range files {
 		if err := mkdirParent(fsys, file.Name); err != nil {
 			return err
@@ -72,19 +80,29 @@ func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFil
 		if err := writeWhole(f, file.Name, file.Data); err != nil {
 			return err
 		}
+		// Chmod runs after the write has closed its handle. A Chmod the
+		// file system says it does not support means it cannot take a
+		// mode, which the contract allows: the file keeps the mode
+		// Create gave. Any other Chmod error fails the entry.
+		if canChmod {
+			if err := chmodFS.Chmod(file.Name, requestedPerm(file)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
 // batchCreateFromOpenFileFS writes the batch one file at a time with OpenFile,
 // creating a missing file and truncating an existing one so that the whole
-// batch content is written and Perm applies.
+// batch content is written and Perm applies. A batch file that names no mode
+// asks for 0o600, so a file the caller did not describe is not world-readable.
 func batchCreateFromOpenFileFS(fsys types.OpenFileFS, files []types.BatchFile) error {
 	for _, file := range files {
 		if err := mkdirParent(fsys, file.Name); err != nil {
 			return err
 		}
-		f, err := fsys.OpenFile(file.Name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, file.Perm)
+		f, err := fsys.OpenFile(file.Name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, requestedPerm(file))
 		if err != nil {
 			return err
 		}
@@ -93,6 +111,15 @@ func batchCreateFromOpenFileFS(fsys types.OpenFileFS, files []types.BatchFile) e
 		}
 	}
 	return nil
+}
+
+// requestedPerm returns the permission bits a batch file asks its file system
+// to set, 0o600 when the file names no mode.
+func requestedPerm(file types.BatchFile) fs.FileMode {
+	if perm := file.Perm & fs.ModePerm; perm != 0 {
+		return perm
+	}
+	return 0o600
 }
 
 // mkdirParent creates the directory that holds name when it is missing, which is

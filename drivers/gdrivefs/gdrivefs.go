@@ -17,11 +17,19 @@
 // credential validation are here, but the driver does not register a
 // scheme with [github.com/cloudfra/ufs.New] until the read methods land.
 //
-// A gdrive:// URI names the Drive item the file system is rooted at:
+// A gdrive:// URI names the Drive folder the file system is rooted at.
+// Elements are names resolved by walking from the account root, because
+// names are what callers have; host and path carry elements alike, case
+// preserved:
 //
-//	gdrive://                the account's My Drive root
-//	gdrive://<folderId>      a folder in My Drive or a shared drive
-//	gdrive://<sharedDriveId> a shared drive root
+//	gdrive://                    the account's My Drive root
+//	gdrive://Reports/2026        a folder by name, in My Drive or a shared drive
+//	gdrive://Reports.1AbCd...    pinned to that item's Drive ID
+//
+// An element whose last dot-separated segment is a full Drive ID — 28
+// to 33 characters of [A-Za-z0-9_-] — resolves directly to that item;
+// durable mounts (fstab) should pin, because a rename cannot then move
+// the mount under itself. Names take percent-encoded form in the URI.
 //
 // Credentials are resolved in order of specificity: a JSON credentials
 // file named by the ufs.credential parameter, a raw OAuth access
@@ -47,7 +55,6 @@ import (
 
 const (
 	gdriveFSPrefix = "gdrive:"
-	gdriveFSScheme = "gdrive"
 
 	// driverParamPrefix marks the query parameters that name settings of this
 	// driver; a query parameter written without the prefix names a mount
@@ -58,26 +65,42 @@ const (
 	apiKeyParam     = driverParamPrefix + "apiKey"
 	readOnlyParam   = driverParamPrefix + "readOnly"
 
+	// expandTypesParam lists the export formats each Google-native file
+	// is given as virtual files; the read path is what consumes the
+	// list, the parser only checks it is a list.
+	expandTypesParam = driverParamPrefix + "gdrive.expandTypes"
+
 	// accessTokenEnv carries a raw OAuth access token. It is an environment
 	// variable and not a URI parameter because tokens are secrets and URIs
 	// are logged.
 	accessTokenEnv = "UFS_GDRIVE_ACCESS_TOKEN" //nolint:gosec // the name of an environment variable, not a secret
 
 	// rootName is the Drive API alias for the authenticated user's My Drive
-	// root, and the value settings.rootID holds when the URI names no item.
+	// root, used when a URI names no item or its first element resolves
+	// from it.
 	rootName = "root"
 )
 
-// driveIDPattern matches the characters Google Drive item IDs are built
-// from: base64url alphabet, no length claim.
-var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+// driveIDPattern matches a full Google Drive item ID used as a pinning
+// suffix: 28 to 33 characters of the base64url alphabet, which is what
+// Drive IDs are. A shorter or longer segment is part of a name.
+var driveIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{28,33}$`)
+
+// pathElement is one resolved element of a gdrive:// path: a name, or an
+// explicit item ID when the element carried a `.<id>` pinning suffix.
+type pathElement struct {
+	// name is the Drive name to match, decoded from percent-encoding.
+	name string
+	// id is the pinned item ID from a `.<id>` suffix, "" for a name step.
+	id string
+}
 
 // driveSettings is a parsed gdrive:// URI: where the file system is rooted
 // and how it authenticates.
 type driveSettings struct {
-	// rootID is the Drive item the file system is rooted at, rootName for My
-	// Drive.
-	rootID string
+	// root is the path walked from the account's My Drive root; empty
+	// roots at that root.
+	root []pathElement
 	// credentialFile is the path named by ufs.credential, "" when unset.
 	credentialFile string
 	// apiKey is the value of ufs.apiKey, "" when unset.
@@ -85,6 +108,9 @@ type driveSettings struct {
 	// readOnly says writes are refused even where the credential would allow
 	// them.
 	readOnly bool
+	// expandTypes is the ufs.gdrive.expandTypes list of export formats
+	// Google-native files are given; the read path is its consumer.
+	expandTypes []string
 }
 
 func isGDriveURI(name string) bool {
@@ -93,45 +119,41 @@ func isGDriveURI(name string) bool {
 
 // parseGDriveURI splits name into a driveSettings, refusing a URI this
 // driver cannot honor so that a mount table typo fails at mount time.
+// net/url cannot be used for the whole URI: its host validation rejects
+// the percent escapes and colons Drive names need, so the scheme prefix,
+// path elements and query are split by hand and the elements percent-
+// decoded.
 func parseGDriveURI(name string, op types.OpType) (*driveSettings, error) {
-	u, err := url.Parse(name)
-	if err != nil || u.Scheme != gdriveFSScheme {
+	// The scheme prefix is cut by hand: the rest is the root path. Both
+	// gdrive://Reports and gdrive:Reports name the same walk.
+	rest, query, _ := strings.Cut(name, "?")
+	root, ok := strings.CutPrefix(rest, gdriveFSPrefix)
+	if !ok {
 		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' does not contain the gdrive: prefix", name))
 	}
+	root = strings.TrimPrefix(root, "//")
 
-	// The Drive item ID is the single path element of the URI. gdrive://<id>
-	// puts it in the host, gdrive:///<id> in the path, and gdrive:<id> in
-	// the opaque part.
-	var parts []string
-	if u.Opaque != "" {
-		parts = append(parts, nonEmptySplit(u.Opaque)...)
-	}
-	if u.Host != "" {
-		parts = append(parts, u.Host)
-	}
-	parts = append(parts, nonEmptySplit(u.Path)...)
-
-	settings := &driveSettings{rootID: rootName}
-	switch len(parts) {
-	case 0:
-	case 1:
-		settings.rootID = parts[0]
-	default:
-		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' names more than one path element; the root is a single Drive item ID", name))
-	}
-	if settings.rootID != rootName && !driveIDPattern.MatchString(settings.rootID) {
-		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' is not a Google Drive item ID: it must be %q or the characters [A-Za-z0-9_-]", settings.rootID, rootName))
+	settings := &driveSettings{}
+	for _, part := range nonEmptySplit(root) {
+		element, err := url.PathUnescape(part)
+		if err != nil {
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' is not a valid percent-encoded path element: %v", part, err))
+		}
+		settings.root = append(settings.root, splitPinned(element))
 	}
 
-	q := u.Query()
-	for _, param := range []string{credentialParam, apiKeyParam, readOnlyParam} {
+	q, err := url.ParseQuery(query)
+	if err != nil {
+		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' has an invalid query: %v", name, err))
+	}
+	for _, param := range []string{credentialParam, apiKeyParam, readOnlyParam, expandTypesParam} {
 		if len(q[param]) > 1 {
 			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q given more than once", param))
 		}
 	}
 	for param := range q {
-		if strings.HasPrefix(param, driverParamPrefix) && param != credentialParam && param != apiKeyParam && param != readOnlyParam {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameter %q, valid parameters are %q, %q and %q", param, credentialParam, apiKeyParam, readOnlyParam))
+		if strings.HasPrefix(param, driverParamPrefix) && param != credentialParam && param != apiKeyParam && param != readOnlyParam && param != expandTypesParam {
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameter %q, valid parameters are %q, %q, %q and %q", param, credentialParam, apiKeyParam, readOnlyParam, expandTypesParam))
 		}
 	}
 	if _, ok := q[credentialParam]; ok {
@@ -154,13 +176,42 @@ func parseGDriveURI(name string, op types.OpType) (*driveSettings, error) {
 		settings.readOnly = readOnly
 	}
 
-	// An API key authenticates no user, so there is no My Drive to root at;
-	// only the ID of a publicly shared folder can be.
-	if settings.apiKey != "" && settings.rootID == rootName {
-		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("ufs.apiKey requires a publicly shared folder ID: %q is not reachable without a user credential", rootName))
+	if _, ok := q[expandTypesParam]; ok {
+		for _, format := range strings.Split(q.Get(expandTypesParam), ",") {
+			if format == "" {
+				return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q has an empty format name", expandTypesParam))
+			}
+			settings.expandTypes = append(settings.expandTypes, format)
+		}
+	}
+
+	// An API key authenticates no user: there is no My Drive to walk from
+	// and shared drives need a user, so every element must pin a publicly
+	// shared item by ID.
+	if settings.apiKey != "" {
+		for _, element := range settings.root {
+			if element.id == "" {
+				return nil, ufserrors.NewPathError(op, name, fmt.Errorf("ufs.apiKey requires each root element to pin a publicly shared ID: %q needs a user credential to resolve", element.name))
+			}
+		}
+		if len(settings.root) == 0 {
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("ufs.apiKey requires the ID of a publicly shared item: it has no My Drive to root at"))
+		}
 	}
 
 	return settings, nil
+}
+
+// splitPinned splits one URI element into a pathElement: when the last
+// dot-separated segment is a full Drive ID it is a pin, and the rest is
+// the display name; otherwise the whole element is a name.
+func splitPinned(element string) pathElement {
+	if dot := strings.LastIndex(element, "."); dot >= 0 {
+		if id := element[dot+1:]; driveIDPattern.MatchString(id) {
+			return pathElement{name: element[:dot], id: id}
+		}
+	}
+	return pathElement{name: element}
 }
 
 // nonEmptySplit splits p on '/' and drops the empty elements a leading,

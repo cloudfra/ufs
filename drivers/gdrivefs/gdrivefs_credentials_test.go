@@ -50,25 +50,25 @@ func TestCredentialSourceOf(t *testing.T) {
 	}{
 		{
 			name:     "nothing set falls back to application default credentials",
-			settings: driveSettings{rootID: "root"},
+			settings: driveSettings{},
 			env:      nil,
 			want:     sourceNone,
 		},
 		{
 			name:     "credential file",
-			settings: driveSettings{rootID: "root", credentialFile: "/secrets/drive.json"},
+			settings: driveSettings{credentialFile: "/secrets/drive.json"},
 			env:      nil,
 			want:     sourceFile,
 		},
 		{
 			name:     "environment token",
-			settings: driveSettings{rootID: "root"},
+			settings: driveSettings{},
 			env:      map[string]string{accessTokenEnv: "ya29.token"},
 			want:     sourceToken,
 		},
 		{
 			name:     "api key",
-			settings: driveSettings{rootID: "folderid", apiKey: "AIzaSyTest"},
+			settings: driveSettings{apiKey: "AIzaSyTest"},
 			env:      nil,
 			want:     sourceAPIKey,
 		},
@@ -152,10 +152,10 @@ func TestResolveClientOptions(t *testing.T) {
 			t.Fatal(err)
 		}
 		settings := []*driveSettings{
-			{rootID: "root"},
-			{rootID: "root", credentialFile: credentialsFile},
-			{rootID: "root"},
-			{rootID: "folderid", apiKey: "AIzaSyTest"},
+			{},
+			{credentialFile: credentialsFile},
+			{},
+			{apiKey: "AIzaSyTest"},
 		}
 		envs := []map[string]string{
 			nil,
@@ -182,29 +182,29 @@ func TestResolveClientOptions(t *testing.T) {
 	}{
 		{
 			name:        "api key with credential file",
-			settings:    driveSettings{rootID: "folderid", apiKey: "AIzaSyTest", credentialFile: "/secrets/drive.json"},
+			settings:    driveSettings{apiKey: "AIzaSyTest", credentialFile: "/secrets/drive.json"},
 			errContains: "ufs.apiKey cannot be combined",
 		},
 		{
 			name:        "api key with environment token",
-			settings:    driveSettings{rootID: "folderid", apiKey: "AIzaSyTest"},
+			settings:    driveSettings{apiKey: "AIzaSyTest"},
 			env:         map[string]string{accessTokenEnv: "ya29.token"},
 			errContains: "ufs.apiKey cannot be combined",
 		},
 		{
 			name:        "credential file with environment token",
-			settings:    driveSettings{rootID: "root", credentialFile: "/secrets/drive.json"},
+			settings:    driveSettings{credentialFile: "/secrets/drive.json"},
 			env:         map[string]string{accessTokenEnv: "ya29.token"},
 			errContains: "ufs.credential cannot be combined",
 		},
 		{
 			name:        "credentials file that cannot be read",
-			settings:    driveSettings{rootID: "root", credentialFile: "/secrets/missing.json"},
+			settings:    driveSettings{credentialFile: "/secrets/missing.json"},
 			errContains: "cannot read the credentials file",
 		},
 		{
 			name:        "credentials file that is not a credentials file",
-			settings:    driveSettings{rootID: "root", credentialFile: notCredentialsFile(t)},
+			settings:    driveSettings{credentialFile: notCredentialsFile(t)},
 			errContains: "is not a JSON credentials file",
 		},
 	}

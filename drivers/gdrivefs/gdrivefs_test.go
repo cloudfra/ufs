@@ -66,6 +66,8 @@ func TestIsGDriveURI(t *testing.T) {
 }
 
 func TestParseGDriveURI(t *testing.T) {
+	// A Drive ID in examples: 32 characters of the base64url alphabet.
+	const id = "1AbCdEfGhIjKl234567890abcdefghij"
 	testCases := []struct {
 		uri         string
 		want        driveSettings
@@ -73,63 +75,71 @@ func TestParseGDriveURI(t *testing.T) {
 	}{
 		{
 			uri:  "gdrive:",
-			want: driveSettings{rootID: "root"},
+			want: driveSettings{},
 		},
 		{
 			uri:  "gdrive://",
-			want: driveSettings{rootID: "root"},
+			want: driveSettings{},
 		},
 		{
 			uri:  "gdrive://root",
-			want: driveSettings{rootID: "root"},
+			want: driveSettings{root: []pathElement{{name: "root"}}},
+		},
+		{
+			uri:  "gdrive://Reports/2026",
+			want: driveSettings{root: []pathElement{{name: "Reports"}, {name: "2026"}}},
+		},
+		{
+			uri:  "gdrive:///Reports/2026",
+			want: driveSettings{root: []pathElement{{name: "Reports"}, {name: "2026"}}},
+		},
+		{
+			uri:  "gdrive:Reports/2026",
+			want: driveSettings{root: []pathElement{{name: "Reports"}, {name: "2026"}}},
+		},
+		{
+			uri:  "gdrive://My%20Reports",
+			want: driveSettings{root: []pathElement{{name: "My Reports"}}},
+		},
+		{
+			uri:  "gdrive://Reports." + id + "/2026",
+			want: driveSettings{root: []pathElement{{name: "Reports", id: id}, {name: "2026"}}},
+		},
+		{
+			uri:  "gdrive://Budget.xlsx",
+			want: driveSettings{root: []pathElement{{name: "Budget.xlsx"}}},
 		},
 		{
 			uri:  "gdrive://1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
-			want: driveSettings{rootID: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"},
-		},
-		{
-			uri:  "gdrive:///1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
-			want: driveSettings{rootID: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"},
-		},
-		{
-			uri:  "gdrive:1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
-			want: driveSettings{rootID: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"},
+			want: driveSettings{root: []pathElement{{name: "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"}}},
 		},
 		{
 			uri:  "gdrive://root?ufs.readOnly=true",
-			want: driveSettings{rootID: "root", readOnly: true},
+			want: driveSettings{root: []pathElement{{name: "root"}}, readOnly: true},
 		},
 		{
 			uri:  "gdrive://root?ufs.readOnly=0",
-			want: driveSettings{rootID: "root", readOnly: false},
+			want: driveSettings{root: []pathElement{{name: "root"}}, readOnly: false},
 		},
 		{
 			uri:  "gdrive://root?ufs.credential=/secrets/drive.json",
-			want: driveSettings{rootID: "root", credentialFile: "/secrets/drive.json"},
+			want: driveSettings{root: []pathElement{{name: "root"}}, credentialFile: "/secrets/drive.json"},
 		},
 		{
-			uri:  "gdrive://folderid?ufs.apiKey=AIzaSyTest",
-			want: driveSettings{rootID: "folderid", apiKey: "AIzaSyTest"},
+			uri:  "gdrive://Shared." + id + "?ufs.apiKey=AIzaSyTest",
+			want: driveSettings{root: []pathElement{{name: "Shared", id: id}}, apiKey: "AIzaSyTest"},
 		},
 		{
 			uri:  "gdrive://root?memory:=scratch",
-			want: driveSettings{rootID: "root"},
+			want: driveSettings{root: []pathElement{{name: "root"}}},
+		},
+		{
+			uri:  "gdrive://?ufs.gdrive.expandTypes=xlsx,csv",
+			want: driveSettings{expandTypes: []string{"xlsx", "csv"}},
 		},
 		{
 			uri:         "gs://bucket",
 			errContains: "does not contain the gdrive: prefix",
-		},
-		{
-			uri:         "gdrive://a/b",
-			errContains: "names more than one path element",
-		},
-		{
-			uri:         "gdrive:a/b",
-			errContains: "names more than one path element",
-		},
-		{
-			uri:         "gdrive://not.an.id",
-			errContains: "is not a Google Drive item ID",
 		},
 		{
 			uri:         "gdrive://root?ufs.bogus=1",
@@ -148,12 +158,20 @@ func TestParseGDriveURI(t *testing.T) {
 			errContains: "is empty",
 		},
 		{
-			uri:         "gdrive://folderid?ufs.apiKey=a&ufs.apiKey=b",
+			uri:         "gdrive://root?ufs.gdrive.expandTypes=xlsx,",
+			errContains: "empty format name",
+		},
+		{
+			uri:         "gdrive://folder?ufs.apiKey=a&ufs.apiKey=b",
 			errContains: "given more than once",
 		},
 		{
 			uri:         "gdrive://root?ufs.apiKey=AIzaSyTest",
-			errContains: "requires a publicly shared folder ID",
+			errContains: "requires each root element to pin a publicly shared ID",
+		},
+		{
+			uri:         "gdrive://?ufs.apiKey=AIzaSyTest",
+			errContains: "no My Drive to root at",
 		},
 	}
 	for _, tc := range testCases {
@@ -172,7 +190,7 @@ func TestParseGDriveURI(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if d := cmp.Diff(tc.want, *got, cmp.AllowUnexported(driveSettings{})); d != "" {
+			if d := cmp.Diff(tc.want, *got, cmp.AllowUnexported(driveSettings{}, pathElement{})); d != "" {
 				t.Errorf("got %+v, want %+v diff(-want,+got):\n%s", *got, tc.want, d)
 			}
 		})

@@ -161,13 +161,21 @@ func TestNestFSListMissing(t *testing.T) {
 }
 
 // TestNestFSListClosedNest checks the state that is refused before any file
-// system is asked, at the nest and below a mount.
+// system is asked, at the nest and below a mount. The root is asked for as well:
+// it is the one name a listing does not report, and that used to be why a
+// listing of a nest that cannot be read answered a nest with nothing in it.
 func TestNestFSListClosedNest(t *testing.T) {
 	t.Parallel()
-	refusedWhenClosed(t, func(fsys FS) error {
-		_, err := ops.ListFiles(fsys, "here")
-		return err
-	})
+	for _, dir := range []string{"here", "."} {
+		refusedWhenClosed(t, func(fsys FS) error {
+			_, err := ops.ListFiles(fsys, dir)
+			return err
+		})
+		refusedWhenClosed(t, func(fsys FS) error {
+			_, err := ops.List(fsys, dir)
+			return err
+		})
+	}
 
 	fsys, err := New(t.Context(), "memory://?m=memory://")
 	ufsTesting.Must(t, err)

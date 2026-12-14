@@ -23,8 +23,9 @@ import (
 
 // List returns all paths (both files and directories) under dir in lexical
 // order. The root directory "." is never included in the result. For
-// files-only, prefer [ListFiles]. A dir that is not a valid path is refused
-// rather than answered as a listing with nothing in it.
+// files-only, prefer [ListFiles]. A dir that is not a valid path, or that the
+// file system cannot read, is refused rather than answered as a listing with
+// nothing in it.
 func List(fsys fs.FS, dir string) ([]string, error) {
 	if !fs.ValidPath(dir) {
 		return nil, &fs.PathError{Op: string(types.OpReadDir), Path: dir, Err: fs.ErrInvalid}
@@ -35,7 +36,7 @@ func List(fsys fs.FS, dir string) ([]string, error) {
 // ListFiles returns the paths of all files (excluding directories) under dir in
 // lexical order. If fsys implements [types.ListFilenames], its native implementation
 // is used to avoid building intermediate [fs.FileInfo] values. As in [List], a
-// dir that is not a valid path is refused.
+// dir that is not a valid path or that the file system cannot read is refused.
 //
 // This method may take a long time since it may traverse a large file system and build a large slice of paths in memory.
 func ListFiles(fsys fs.FS, dir string) ([]string, error) {
@@ -54,11 +55,11 @@ func list(fsys fs.FS, dir string, includeDirs bool) ([]string, error) {
 	// or sort is needed.
 	var items []string
 	err := fs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
-		if pathutil.IsCwd(p) {
-			return nil // never include "." itself; also tolerates missing root
-		}
 		if err != nil {
 			return err
+		}
+		if pathutil.IsCwd(p) {
+			return nil
 		}
 		if includeDirs || !d.IsDir() {
 			items = append(items, p)

@@ -274,9 +274,14 @@ func TestNestFSForEachFilenameInvalidName(t *testing.T) {
 
 func TestNestFSForEachFilenameClosedNest(t *testing.T) {
 	t.Parallel()
-	refusedWhenClosed(t, func(fsys FS) error {
-		return ops.ForEachFilename(fsys, "here", func(string) error { return nil })
-	})
+	for _, dir := range []string{"here", "."} {
+		refusedWhenClosed(t, func(fsys FS) error {
+			return ops.ForEachFilename(fsys, dir, func(string) error { return nil })
+		})
+		refusedWhenClosed(t, func(fsys FS) error {
+			return ops.ForEachFileInfo(fsys, dir, func(fs.FileInfo) error { return nil })
+		})
+	}
 
 	fsys, err := New(t.Context(), "memory://?m=memory://")
 	ufsTesting.Must(t, err)
@@ -326,19 +331,29 @@ func TestNestFSForEachFileInfo(t *testing.T) {
 }
 
 // TestNestFSForEachFileInfoInvalidName checks that the walk of FileInfo refuses
-// the names that name no place in the file system, under its own operation, as
-// [ops.ForEachFilename] does.
+// the names that name no place in the file system, under its own operation and
+// naming the name the caller used, as [ops.ForEachFilename] does.
 func TestNestFSForEachFileInfoInvalidName(t *testing.T) {
 	t.Parallel()
 	fsys := mustNestFS(t, "memory://")
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err := ops.ForEachFileInfo(fsys, "", func(fs.FileInfo) error { return nil })
-	if !errors.Is(err, fs.ErrInvalid) {
-		t.Fatalf("ForEachFileInfo(\"\") = %v, want fs.ErrInvalid", err)
-	}
-	var pathErr *fs.PathError
-	if !errors.As(err, &pathErr) || pathErr.Op != string(types.OpForEachFileInfo) {
-		t.Errorf("ForEachFileInfo(\"\") reported %v, want an error under %q", err, types.OpForEachFileInfo)
+	for _, name := range []string{"", "/", "/abs", "..", "../outside", "m/../here", "m/./here"} {
+		err := ops.ForEachFileInfo(fsys, name, func(fs.FileInfo) error { return nil })
+		if !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("ForEachFileInfo(%q) = %v, want fs.ErrInvalid", name, err)
+			continue
+		}
+		var pathErr *fs.PathError
+		if !errors.As(err, &pathErr) {
+			t.Errorf("ForEachFileInfo(%q) reported %v, want an *fs.PathError", name, err)
+			continue
+		}
+		if pathErr.Op != string(types.OpForEachFileInfo) {
+			t.Errorf("ForEachFileInfo(%q) reported %q, want %q", name, pathErr.Op, types.OpForEachFileInfo)
+		}
+		if pathErr.Path != name {
+			t.Errorf("ForEachFileInfo(%q) reported the path %q, want the name the caller used", name, pathErr.Path)
+		}
 	}
 }

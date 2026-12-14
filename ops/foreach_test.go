@@ -185,3 +185,47 @@ func TestForEachFileInfoCallbackError(t *testing.T) {
 		t.Errorf("callback called %d times, want 1", count)
 	}
 }
+
+// TestForEachUnreadableRoot checks that a walk reports a directory it cannot
+// read instead of ending with no file and no error, for both the callback that
+// takes names and the one that takes information. A file system that cannot
+// describe the directory the walk starts at fails at the Stat, and one that can
+// only fails at the ReadDir, and both failures land on the one entry the walk
+// skips for being where it started.
+func TestForEachUnreadableRoot(t *testing.T) {
+	inner := setupRootTestFS(t)
+
+	for _, broken := range []struct {
+		what string
+		fsys fs.FS
+	}{
+		{"cannot describe it", unreadableRootFS{inner}},
+		{"cannot read it", unreadableDirFS{inner}},
+	} {
+		called := false
+		err := ops.ForEachFilename(broken.fsys, pathutil.CwdPath, func(string) error {
+			called = true
+			return nil
+		})
+		if !errors.Is(err, fs.ErrClosed) {
+			t.Errorf("ForEachFilename of a file system that %s = %v, want %v",
+				broken.what, err, fs.ErrClosed)
+		}
+		if called {
+			t.Errorf("ForEachFilename of a file system that %s called f", broken.what)
+		}
+
+		called = false
+		err = ops.ForEachFileInfo(broken.fsys, pathutil.CwdPath, func(fs.FileInfo) error {
+			called = true
+			return nil
+		})
+		if !errors.Is(err, fs.ErrClosed) {
+			t.Errorf("ForEachFileInfo of a file system that %s = %v, want %v",
+				broken.what, err, fs.ErrClosed)
+		}
+		if called {
+			t.Errorf("ForEachFileInfo of a file system that %s called f", broken.what)
+		}
+	}
+}

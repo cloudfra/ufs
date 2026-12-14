@@ -40,7 +40,7 @@ walking from the root, the same resolution `Stat` already does.
 
 The first element matches a top-level My Drive folder first; a shared
 drive name counts only when no folder matches, and two shared drives
-sharing a name demand the explicit ID form below.
+sharing a name demand the `.<id>` form below.
 
 `net/url` puts the element after `gdrive://` into `Host`, and host
 semantics do not fit Drive names: hosts are case-insensitive and reject
@@ -50,14 +50,15 @@ percent-encoded form in the URI — `gdrive://My%20Reports` for a folder
 named `My Reports` — and `GetURI` round-trips the identical encoding,
 which the tests assert.
 
-A name that collides with a sibling is addressed with the same `(N)`
-disambiguation the listing uses (see Path model): the second `Reports`
-folder is `gdrive://Reports (2)`. Any element can instead carry an
-explicit ID suffix, `Reports/$1AbCdEfGh...`, and a bare `$id` element
-selects that item directly, skipping the name walk. Durable mounts
-(fstab) should pin the `$id` form: an `(N)` suffix shifts whenever a
-sibling is renamed or deleted, so a name-only mount can change meaning
-between boots.
+A name that collides with a sibling is addressed the way the listing
+renders it (see Path model): each colliding `Reports` folder carries its
+own ID, `gdrive://Reports.1AbCdEfGh...`. Any element may carry that
+`.<fileId>` suffix: when the last dot-separated segment is a full Drive
+ID — 28 to 33 characters of `[A-Za-z0-9_-]` — the element resolves to
+that file directly, one `files.get`, skipping the name walk. Durable
+mounts (fstab) should use the pinned form — a bare name follows
+renames — and since that is exactly what the listing prints for a
+collision, copying a name out of `ls` is already durable.
 
 Driver settings use the `ufs.` query-parameter prefix, the same convention as
 gcsfs's `ufs.subscription`:
@@ -135,7 +136,7 @@ Two probes, kept cheap:
 2. `about.get` with `fields=user,storageQuota` proves the Drive API is
    reachable, enabled and in scope, and returns the signed-in identity to
    echo in `String()`. A `files.get`/`files.list` probe of the root — by
-   ID for an `$id` mount, by name walk otherwise — proves the mount
+   ID for a `.id`-pinned mount, by name walk otherwise — proves the mount
    point exists.
 
 The mapping from `googleapi.Error` (code + `Details.Errors[].Reason`) to
@@ -169,15 +170,23 @@ read-only errors instead of exercising writes.
   populated by `ReadDir`) keeps repeated stats cheap. Cache lives as long as
   the file system.
 - Drive permits duplicate names in one folder, which `fs.FS` cannot
-  represent. Both stay reachable under disambiguated names: the first entry
-  keeps its name, each later collision gets a suffix before the extension,
-  `report.pdf`, `report (2).pdf`, `report (3).pdf` — the same convention
-  Drive's own upload UI uses. Listing order is pinned with `orderBy: "id"`
-  so the renaming is deterministic; `fs.Stat`/`Open` of a disambiguated
-  name resolves through the parent's listing (cached) applying the same
-  rule. An `(N)` name is stable only while the parent's contents are:
-  renaming or deleting any sibling renumbers it. The `$id` URI form is
-  the fix; the caveat is documented.
+  represent. Every member of a colliding set is listed with its own ID
+  embedded in the name: `.<fileId>` goes before the extension —
+  `report.1AbCdEfGh....pdf` and `report.2BcDeFgI....pdf` — and an
+  extensionless name takes the suffix at the end. No member keeps the
+  bare name, so each entry's name is a pure function of its file's own
+  ID — Drive's only stable identity — and sibling renames, deletions
+  and future uploads never renumber or rename anyone. `fs.Stat`/`Open`
+  resolve against the parent's listing (cached) by rendering each
+  entry's name forms and comparing, never by lexically guessing which
+  part of a name is an ID. If one entry's rendered name collides with
+  another entry's literal name — the pathological case of a real name
+  ending in a segment that looks exactly like a sibling's ID — the
+  same rule applies: the whole set lists suffixed. The corner is
+  documented, not engineered around. (Prior art: rclone hides one
+  duplicate and tells users to `rclone dedupe`; google-drive-ocamlfuse
+  and Drive's own upload UI renumber with `(N)`, which sibling renames
+  reshuffle.)
 - Drive's folder graph is a DAG (multi-parent, shortcuts). The driver
   presents it as a tree by the parent link used to reach it; document the
   caveat.
@@ -191,7 +200,8 @@ read-only errors instead of exercising writes.
   export format's extension. A Doc `Notes` lists as `Notes.docx`, a
   Sheet `Budget` as `Budget.xlsx`; when a folder holds a real
   `Budget.xlsx` as well, the real file keeps the plain name and the
-  virtual export takes the `(N)` suffix. `Open`/`ReadFile` fetches the
+  virtual export takes the ID-suffix form,
+  `Budget.1AbCdEfGh....xlsx`. `Open`/`ReadFile` fetches the
   bytes through `files.export` (Docs→docx, Sheets→xlsx, Slides→pptx).
   Export has no ranged fetch — no `MediaDownloader`, no `Range` — so
   `Seek`/`ReadAt` read against the whole export buffered in memory, and
@@ -272,8 +282,11 @@ Per AGENTS.md, stacked in reviewable pieces:
 3. Google-native files: exposed as virtual files with the export
    extension (`Budget.xlsx` for a Sheet); `ufs.gdrive.expandTypes`
    expands them to one virtual file per supported export format.
-4. Duplicate names in a folder: disambiguate with Drive's own `(N)`
-   convention so both entries stay reachable (see Path model).
-5. Durable mounts: fstab-style URIs pin the root with the `$id` suffix,
-   because `(N)` disambiguation is not stable across sibling renames
-   and deletions.
+4. Duplicate names in a folder: every member of the colliding set lists
+   with its own ID embedded before the extension
+   (`report.1AbCdEfGh....pdf`), so both entries stay reachable and each
+   name is a function of its file's stable ID alone — never of
+   sibling ordering, timing or renames (see Path model).
+5. Durable mounts: fstab-style URIs pin the root with the `.<id>`
+   suffix; that is also how collisions list, so names copied from a
+   listing are already durable and `GetURI` round-trips them.

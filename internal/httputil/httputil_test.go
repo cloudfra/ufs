@@ -1542,3 +1542,24 @@ func TestDownloadFileReadOnlyDirectory(t *testing.T) {
 	}
 	assertEmptyDir(t, dir)
 }
+
+// TestRestrictedClientRefusesLoopback checks that the exported client, which
+// gitfs clones through, refuses a loopback address without reaching it.
+func TestRestrictedClientRefusesLoopback(t *testing.T) {
+	t.Parallel()
+	var reached atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Add(1) }))
+	t.Cleanup(server.Close)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := NewRestrictedClient(0).Do(req)
+	if err == nil {
+		_ = resp.Body.Close() //nolint:errcheck // the request should not have been made
+		t.Fatalf("GET %s through the restricted client succeeded, want it refused", server.URL)
+	}
+	if n := reached.Load(); n != 0 {
+		t.Errorf("the restricted client reached the loopback server %d times, want 0", n)
+	}
+}

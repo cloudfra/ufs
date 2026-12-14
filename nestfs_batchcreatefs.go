@@ -78,17 +78,25 @@ func (fsys *nestFS) BatchCreate(files []types.BatchFile) error {
 		})
 	}
 	for _, owner := range order {
-		part := parts[owner]
-		owner.mu.RLock()
-		if owner.closed.Load() {
-			owner.mu.RUnlock()
-			return ufserrors.NewPathError(types.OpBatchCreate, part.name, fs.ErrClosed)
+		if err := owner.writeBatch(parts[owner]); err != nil {
+			return err
 		}
-		err := polyfills.BatchCreate(owner.fsys, part.files)
-		owner.mu.RUnlock()
-		if err != nil {
-			return rewritePathError(err, part.name, part.subName)
-		}
+	}
+	return nil
+}
+
+// writeBatch hands one file system its whole part of a batch, under the read
+// lock that holds the mount in place and the defer that releases the lock
+// however the call ends.
+func (fsys *nestFS) writeBatch(part *batchGroup) error {
+	fsys.mu.RLock()
+	defer fsys.mu.RUnlock()
+	if fsys.closed.Load() {
+		return ufserrors.NewPathError(types.OpBatchCreate, part.name, fs.ErrClosed)
+	}
+	err := polyfills.BatchCreate(fsys.fsys, part.files)
+	if err != nil {
+		return rewritePathError(err, part.name, part.subName)
 	}
 	return nil
 }

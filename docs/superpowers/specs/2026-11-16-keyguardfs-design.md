@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-16
 **Issue:** <https://github.com/cloudfra/ufs/issues/689>
-**Status:** Proposed, revised after review (2026-11-22) and against `main` at `d94c72e` (2026-11-26)
+**Status:** Proposed, revised after review (2026-11-22), against `main` at `00f35e1` (2026-12-14)
 
 ## Goal
 
@@ -28,7 +28,7 @@ and it is narrower than what this spec asks for:
 |              | `keyguardfs` as merged                                                                                                                                                                                                 | this spec                                                                             |
 | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------ |
 | surface      | `New(inner types.ReadFS, opts Options) (types.ReadFS, error)` (`drivers/wrappers/keyguardfs/keyguardfs.go:108`)                                                                                                        | `types.FS`, so the write side is policed too                                          |
-| presentation | two modes, `refuse` (`drivers/wrappers/keyguardfs/keyguardfs.go:50`) and `hide` (`:53`); in `refuse`, `Stat` and `Lstat` of a protected name are errors (`drivers/wrappers/keyguardfs/keyguardfs_statfs.go:27`, `:32`) | one mode, `restrict`, which answers with zero values rather than refusing to describe |
+| presentation | two modes, `refuse` (`drivers/wrappers/keyguardfs/keyguardfs.go:50`) and `hide` (`:53`); in `refuse`, `Stat` and `Lstat` of a protected name are errors (`drivers/wrappers/keyguardfs/keyguardfs_statfs.go:33`, `:44`) | one mode, `restrict`, which answers with zero values rather than refusing to describe |
 | policy       | name patterns through `internal/patternutil` only, no content scan                                                                                                                                                     | a name policy and a content policy                                                    |
 
 The owner's ruling on this PR (2026-11-26) is that `keyguardfs` shipped to unblock users, that it is
@@ -75,33 +75,33 @@ var _ types.FS = (*restrictFS)(nil)
 
 `inner` is a field, never an embedded interface: embedding promotes the inner's whole surface, and a
 promoted method would skip the policy entirely — which is the trade `readonlyfs` accepts when it
-wraps (`drivers/decorators/readonlyfs/readonlyfs.go:37`, `:100`). Every method is written here,
+wraps (`drivers/decorators/readonlyfs/readonlyfs.go:40`, `:105`). Every method is written here,
 optional interfaces and enumerators included, rather than left to `drivers/polyfills`: those are
-probes, calling the file system's own method when it has one (`drivers/polyfills/copyfilefs.go:63`,
-`drivers/polyfills/renamefs.go:72`), and `ops` prefers a native method to its own fallback
-(`ops/copy.go:31`, `ops/rename.go:38`). Forwarding an interface is therefore a bypass — `CopyFile`
+probes, calling the file system's own method when it has one (`drivers/polyfills/copyfilefs.go:61`,
+`drivers/polyfills/renamefs.go:70`), and `ops` prefers a native method to its own fallback
+(`ops/copy.go:31`, `ops/rename.go:36`). Forwarding an interface is therefore a bypass — `CopyFile`
 handed to the inner never consults the policy — and omitting one is no safer: a file system is
 allowed to write its own path instead of taking the polyfilled one, and `nestFS` already does exactly
 that, replacing the directory handle `polyfills.OpenFile` returned because the polyfill "has no
-mounts to look at" (`nestfs_openfilefs.go:92`, `:96`, `:100`). A policy that lives only in the
+mounts to look at" (`nestfs_openfilefs.go:101`, `:105`, `:109`). A policy that lives only in the
 methods a fallback happens to call disappears the day someone writes a fast path.
 
 | Surface                                                                                                  | Written here                        | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | :------------------------------------------------------------------------------------------------------- | :---------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OpenFile`, `Remove`, `RemoveAll`, `Create`, `MkdirAll`, `Rename`, `Release`                             | yes, they are in `types.FS`         | each can destroy, move or replace restricted material                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `fs.GlobFS`                                                                                              | yes                                 | it yields names from a pattern the policy never saw, and the layers above answer it natively (`nestfs.go:61`, `drivers/core/localfs.go:50`, `drivers/core/memfs.go:47`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `fs.GlobFS`                                                                                              | yes                                 | it yields names from a pattern the policy never saw, and the layers above answer it natively (`nestfs.go:58`, `drivers/core/localfs.go:52`, `drivers/core/memfs.go:49`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `types.ListFilenames`, `types.ForEachFilenameIter`, `types.ForEachFileInfoIter`                          | yes                                 | the enumeration path a file system takes when it has one                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `types.CopyFileFS`                                                                                       | yes                                 | `ops.Copy` prefers it over the open-and-write path (`ops/copy.go:31`); `Copy` itself is still a commented TODO in `types.FS` (`drivers/types/fs.go:34`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `types.Watcher` (`drivers/types/notify.go:45`)                                                           | yes, restricted names dropped       | implement none and a restricted mount loses notifications entirely                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `types.WrapperFS`, `ComparableFS`, `URIGetFS`, `DeviceInfoGet`, `MountedArchiveDirFS`, `String`, `Close` | yes, forwarded, masked or annotated | they report presence and identity, not content; `InnerFS()` returns the raw inner, as the contract requires (`drivers/types/wrapperfs.go:26`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `types.MkdirFS`, `types.BatchCreateFS`, `types.ClosestParentFS`, `types.ExternalPathGetFS`               | yes, all four                       | `Mkdir` (`drivers/types/mkdirfs.go:31`) refuses a restricted name; `BatchCreate` (`drivers/types/batchcreatefs.go:43`) checks every name in the batch before the one forwarded call, since `ufs.BatchCreate` prefers a native implementation (`batch.go:38`) and an unchecked batch is the one write path with no guard; `ClosestParent` (`drivers/types/closestparentfs.go:25`) reports only that an ancestor exists, which is the presence this mode keeps; `ExternalPath` (`drivers/types/externalpathget.go:30`) answers `""` for a restricted name, because its contract is a handle a caller can open outside ufs (`drivers/types/externalpathget.go:17`) |
+| `types.MkdirFS`, `types.BatchCreateFS`, `types.ClosestParentFS`, `types.ExternalPathGetFS`               | yes, all four                       | `Mkdir` (`drivers/types/mkdirfs.go:31`) refuses a restricted name; `BatchCreate` (`drivers/types/batchcreatefs.go:47`) checks every name in the batch before the one forwarded call, since `ufs.BatchCreate` prefers a native implementation (`batch.go:36`) and an unchecked batch is the one write path with no guard; `ClosestParent` (`drivers/types/closestparentfs.go:25`) reports only that an ancestor exists, which is the presence this mode keeps; `ExternalPath` (`drivers/types/externalpathget.go:30`) answers `""` for a restricted name, because its contract is a handle a caller can open outside ufs (`drivers/types/externalpathget.go:17`) |
 
 The wrapper is built by hand until the decorator signature widens: registered decorators are typed
 over `types.WriteFS` in `Decorator.CreateFunc` (`register.go:51`) and in `NewDecorator`
-(`register.go:98`), `ufs.New` builds decorations *under* the nest (`openNestFS` at `construct.go:290` calls
-`newDecoratedFS` at `construct.go:540`, and `makeNestFS` puts the nest on top of that
+(`register.go:98`), `ufs.New` builds decorations *under* the nest (`openNestFS` at `construct.go:289` calls
+`newDecoratedFS` at `construct.go:567`, and `makeNestFS` puts the nest on top of that
 result), and a mount inside a nest is always another
-`*nestFS` (`nestfs.go:95`, `addMount` at `nestfs.go:385`). So a registered decorator cannot police a
+`*nestFS` (`nestfs.go:92`, `addMount` at `nestfs.go:432`). So a registered decorator cannot police a
 whole nest tree today, whatever its signature; the caller wraps the handle `ufs.New` returned, and
 §Changes phase 4 lists what has to change first. `String()` returns JSON built with
 `types.Description` and `types.Nested` (`drivers/types/stringerfs.go:43`), naming the policy by its
@@ -138,9 +138,12 @@ The metadata a restricted entry reports is produced once, by the wrapper, from t
 `mode`: size zero, mod-time zero, `Sys()` nil. No `Masked` hook in `Policy`, no masking wrapper type
 to configure, and no per-mode table — that is the whole rule. `Sys()` is nil rather than the inner's
 because it is where backend-specific identity (inode, device, uid) is carried, and it costs nothing
-to drop: `host` builds a `stat(2)` answer from size, mode and mod-time alone and never reads `Sys()`
-(`host/fuse_linux.go:515`), in `Getattr` (`host/fuse_linux.go:194`, `:199`) and `Lookup`
-(`host/fuse_linux.go:203`, `:210`).
+to drop: `host` builds its `stat(2)` answer from size, mode and mod-time
+(`host/fuse_linux.go:738`) and reads `Sys()` only to fill in an owner, falling back to the
+process owner when it is not a `*syscall.Stat_t` (`:741`), in `Getattr`
+(`host/fuse_linux.go:256`, `:261`) and in the `lookupChild` behind `Lookup`
+(`host/fuse_linux.go:265`, `:277`), so a restricted entry reports the process owner rather
+than the file's.
 
 The zero size also keeps a `stat` from reporting how many bytes of key material are on disk. Name and
 mode stay because the requested behavior is "you can see the presence of the file but cannot access
@@ -149,15 +152,15 @@ is why `Stat`, `Lstat` and `DirEntry.Info()` must return values that agree with 
 
 ### Errors
 
-A refusal is a `*fs.PathError` from `ufserrors.NewPathError` (`internal/ufserrors/ufserrors.go:31`)
+A refusal is a `*fs.PathError` from `ufserrors.NewPathError` (`internal/ufserrors/ufserrors.go:37`)
 whose `Err` wraps `ErrProtected` — a type with an `Is` method, so `errors.Is(err, ErrProtected)` and
 `errors.Is(err, fs.ErrPermission)` both hold, and `Op` names the operation as elsewhere in ufs; that
 is the same shape `keyguardfs` ships (`drivers/wrappers/keyguardfs/keyguardfs.go:71`, `:84`). A
-`host` mount maps the refusal to `EACCES` (`host/fuse_linux.go:487`, `:494`); plain
+`host` mount maps the refusal to `EACCES` (`host/fuse_linux.go:703`, `:710`); plain
 `fs.ErrPermission` would not tell a restriction apart from a backend that genuinely cannot read.
 
 Every method validates the path first (`internal/pathutil/pathutil.go:67`), so the names in the
-shared invalid-path list (`drivers/testing/testing.go:46`) still report `fs.ErrInvalid`.
+shared invalid-path list (`drivers/testing/testing.go:52`) still report `fs.ErrInvalid`.
 
 ## Policy and core API
 
@@ -264,8 +267,8 @@ every operation — so the suite has to be told that a wrapper restricts. Three 
 current `main`, and they narrow what any of the options means:
 
 1. A `types.FS` wrapper is judged by the write suites, not the read ones. The funnel in
-   `drivers/testing/testing.go` takes `Args.ReadOnly` first (`:156`), then the `ufs.FS` branch
-   (`:160`) which runs `fsInternal` (`:177`), then `types.WriteFS` (`:164`). The fixture has to be a
+   `drivers/testing/testing.go` takes `Args.ReadOnly` first (`:166`), then the `ufs.FS` branch
+   (`:170`) which runs `fsInternal` (`:187`), then `types.WriteFS` (`:174`). The fixture has to be a
    seeded nest, and the write-side `Conventions` group (`drivers/testing/writefs.go:219`) copies the
    shared test assets *into* the file system, so a policy that marks any asset name would also refuse
    the seeding that every write suite depends on.
@@ -292,8 +295,8 @@ current `main`, and they narrow what any of the options means:
    open outside ufs: it answers `""` for a restricted name.
 2. **Placement.** At or above where the sensitive files are mounted, one wrapper covers every layer
    below. Below a mount point, a sibling mount reaches the same bytes untouched: a nest routes an
-   operation to its own mount map (`nestfs_openfilefs.go:52`) before the file system under it sees
-   anything, and every mount value in that map is another `*nestFS` (`nestfs.go:95`, `:385`), so a
+   operation to its own mount map (`nestfs_openfilefs.go:53`) before the file system under it sees
+   anything, and every mount value in that map is another `*nestFS` (`nestfs.go:92`, `:432`), so a
    guard placed under a nest is not on the path at all. The documented rule is that the wrapper goes
    outermost on the access path, and a test seeds a nest with a mount under a restricted directory to
    pin that reads through it fail.
@@ -306,7 +309,7 @@ current `main`, and they narrow what any of the options means:
    parent then does not learn that a restricted file changed.
 6. **Outside ufs.** A `host` mount handed the wrapper does get the restriction: `host.Mount` reads
    through the `types.ReadFS` it is given (`host/host.go:53`) and `fs.ErrPermission` becomes `EACCES`
-   through `fuseErrno` (`host/fuse_linux.go:487`, `:494`) — inference, because there is no `/dev/fuse`
+   through `fuseErrno` (`host/fuse_linux.go:703`, `:710`) — inference, because there is no `/dev/fuse`
    in this sandbox.
 7. **Metadata that stays visible** — name, mode type, `URI`, `DeviceInfo`, `IsMountedArchiveDir` — is
    the mode the review asked for rather than a leak to close.
@@ -338,14 +341,14 @@ builds its attributes from the `fs.FileInfo` it is given.
 4. `drivers/decorators/restrictfs`: YAML options and registration in `drivers/all/all.go`. This step
    needs the decorator signature to take `types.FS` and `uri.Params` rather than `types.WriteFS` and
    `any` (`register.go:51`), and it needs mount entries that can hold a decorated non-nest
-   (`nestfs.go:95`); both are what the URI-parameter registrar spec (#696) plans, so phase 4 waits on
+   (`nestfs.go:92`); both are what the URI-parameter registrar spec (#696) plans, so phase 4 waits on
    that decision rather than inventing its own.
 
 ## Testing
 
 - The shared conformance funnel, the way the `readwrapfs` and `readonlyfs` tests run it, over a nest:
   `ufs.New` around a seeded `mem://` tree, wrapped in the wrapper; as a `types.FS` the funnel takes
-  the `ufs.FS` branch (`drivers/testing/testing.go:160`) and runs the write-side suites. The seed
+  the `ufs.FS` branch (`drivers/testing/testing.go:170`) and runs the write-side suites. The seed
   holds a `keys/` directory with a PEM private key and a `server.key`, a `.env` file holding the
   literal `y"a29."`, a `notes.txt` whose PEM block sits past the first chunk, a marker-free binary
   blob and a plain subdirectory, all non-empty.
@@ -353,7 +356,8 @@ builds its attributes from the `fs.FileInfo` it is given.
   `Mkdir`, `MkdirAll`, `Remove`, `RemoveAll`, `Rename` and `CopyFile` at both endpoints, `Glob`
   and the iterators, each checked with `errors.Is` against `fs.ErrPermission` and
   `ErrProtected`. `BatchCreate` is checked with a batch whose last name is restricted, where the
-  assertion is that nothing in it was written, and `ExternalPath` with a restricted name, where
+  assertion is that nothing in it was written, an atomicity `types.BatchCreateFS` states but whose
+  wording is under discussion in #826, and `ExternalPath` with a restricted name, where
   the assertion is the empty string. A
   restricted entry's `Stat`, `Lstat` and `DirEntry.Info()` are asserted equal to each other, with size
   zero, zero mod-time and nil `Sys()`, and the shared invalid-path names must still report

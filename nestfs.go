@@ -58,6 +58,7 @@ var (
 	_ FS                        = (*nestFS)(nil)
 	_ fs.GlobFS                 = (*nestFS)(nil)
 	_ types.ExternalPathGetFS   = (*nestFS)(nil)
+	_ types.ClosestParentFS     = (*nestFS)(nil)
 	_ types.MountedArchiveDirFS = (*nestFS)(nil)
 	_ types.DeviceInfoGet       = (*mountMap)(nil)
 )

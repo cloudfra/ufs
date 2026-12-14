@@ -151,6 +151,7 @@ func FS(t *testing.T, args Args, createFSFunc func(t *testing.T) types.SimpleFS)
 	stringerFS(t, args, createFSFunc)
 	deviceInfoGet(t, args, createFSFunc)
 	chtimesFS(t, args, createFSFunc)
+	closestParentFS(t, args, createFSFunc)
 	writeFileFS(t, args, createFSFunc)
 	closeDuringOperations(t, args, createFSFunc)
 

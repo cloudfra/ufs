@@ -49,7 +49,7 @@ func (fsys *localFS) trashRemove(op types.OpType, name string) error {
 	if _, err := fsys.osFS.Lstat(name); err != nil {
 		return trashPathError(op, name, err)
 	}
-	src, err := fsys.GetAbsPath(name)
+	src, err := fsys.ExternalPath(name)
 	if err != nil {
 		return err
 	}

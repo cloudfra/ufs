@@ -14,18 +14,18 @@
 
 package types
 
-// ExternalPathGetFS is an optional interface implemented by file systems that
-// can expose a concrete external path for a virtual file. The returned value may
-// be an absolute local path, a URL, or any other identifier that allows
-// callers to access the file outside the virtual file system.
+// ExternalPathGetFS is an optional interface implemented by file systems whose
+// files also exist somewhere a caller can reach without going through them,
+// such as a file system backed by a directory on the local disk.
 //
-// This is useful when passing a file to a library or tool that does not
-// understand [fs.FS] or the virtual path abstraction.
+// Most file systems have no such path, so returning an error is the normal
+// answer rather than a failure: a memory file system has none, and neither has
+// a name inside the content directory of an archive, data.zip.d, which is read
+// out of the archive and never unpacked.
 type ExternalPathGetFS interface {
-	SimpleFS
-
-	// ExternalPath returns the canonical external path for the file at path.
-	// Implementations that do not support this operation should return an empty
-	// string.
-	ExternalPath(path string) string
+	// ExternalPath returns the absolute host path of name. It returns an
+	// [fs.PathError] with [OpExternalPath] when name is not a valid path
+	// ([fs.ValidPath]) and when name has no location outside the file system,
+	// which says nothing about whether name exists.
+	ExternalPath(name string) (string, error)
 }

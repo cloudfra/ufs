@@ -54,8 +54,8 @@ const (
 	OpGlob OpType = "glob"
 	// OpClosestParent names ClosestParent.
 	OpClosestParent OpType = "closestparent"
-	// OpAbsPath names AbsPath.
-	OpAbsPath OpType = "absPath"
+	// OpExternalPath names ExternalPath.
+	OpExternalPath OpType = "externalPath"
 	// OpForEachFilename names ForEachFilename, the walk that reports the paths of
 	// the files below a directory one at a time. The listings it walks are still
 	// reported under [OpReadDir], where they come from.

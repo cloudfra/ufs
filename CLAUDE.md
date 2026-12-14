@@ -249,7 +249,7 @@ for `NewWithClient`.
 | File                  | Purpose                                                                                  |
 | :-------------------- | :--------------------------------------------------------------------------------------- |
 | info.go               | fsInfo — concrete fs.FileInfo implementation                                             |
-| path.go, path_test.go | CwdPath and AbsPath (resolves a virtual path to a host path)                             |
+| path.go, path_test.go | CwdPath and ExternalPath (resolves a virtual path to a host path)                        |
 | ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename |
 | internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                        |
 | internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                        |

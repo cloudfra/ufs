@@ -54,7 +54,7 @@ func run(w io.Writer, dir string) error {
 		}
 	}()
 	return ops.ForEachFilename(fsys, ".", func(name string) error {
-		printName, err := ufs.AbsPath(fsys, name)
+		printName, err := ufs.ExternalPath(fsys, name)
 		if err != nil {
 			printName = name
 		}

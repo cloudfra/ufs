@@ -23,7 +23,7 @@ import (
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
-func TestAbsPath(t *testing.T) {
+func TestExternalPath(t *testing.T) {
 	t.Parallel()
 
 	supportedFS := map[string]bool{
@@ -39,35 +39,35 @@ func TestAbsPath(t *testing.T) {
 			fsys := tc.createFS(t)
 			defer ufsTesting.ValidateClose(t, fsys)()
 
-			got, err := AbsPath(fsys, "file.txt")
+			got, err := ExternalPath(fsys, "file.txt")
 			if supportedFS[tc.name] {
 				if err != nil {
-					t.Fatalf("AbsPath() returned unexpected error: %v", err)
+					t.Fatalf("ExternalPath() returned unexpected error: %v", err)
 				}
 				if !filepath.IsAbs(got) {
-					t.Errorf("AbsPath() = %q, want absolute path", got)
+					t.Errorf("ExternalPath() = %q, want absolute path", got)
 				}
 
-				baseDir, err := AbsPath(fsys, ".")
+				baseDir, err := ExternalPath(fsys, ".")
 				if err != nil {
-					t.Fatalf("AbsPath(., ) = %v", err)
+					t.Fatalf("ExternalPath(., ) = %v", err)
 				}
 				want := baseDir + string(filepath.Separator) + "file.txt"
 				if got != want {
-					t.Errorf("AbsPath() = %q, want %q", got, want)
+					t.Errorf("ExternalPath() = %q, want %q", got, want)
 				}
 
-				subPath, err := AbsPath(fsys, "sub/dir/deep.txt")
+				subPath, err := ExternalPath(fsys, "sub/dir/deep.txt")
 				if err != nil {
-					t.Fatalf("AbsPath(sub/dir/deep.txt) = %v", err)
+					t.Fatalf("ExternalPath(sub/dir/deep.txt) = %v", err)
 				}
 				wantSub := baseDir + string(filepath.Separator) + "sub" + string(filepath.Separator) + "dir" + string(filepath.Separator) + "deep.txt"
 				if subPath != wantSub {
-					t.Errorf("AbsPath(sub/dir/deep.txt) = %q, want %q", subPath, wantSub)
+					t.Errorf("ExternalPath(sub/dir/deep.txt) = %q, want %q", subPath, wantSub)
 				}
 			} else {
 				if err == nil {
-					t.Fatalf("AbsPath() = %q, want error for unsupported FS", got)
+					t.Fatalf("ExternalPath() = %q, want error for unsupported FS", got)
 				}
 				if !strings.Contains(err.Error(), "not accessible outside") {
 					t.Errorf("error = %q, want it to mention 'not accessible outside'", err)
@@ -77,10 +77,10 @@ func TestAbsPath(t *testing.T) {
 	}
 }
 
-// TestAbsPathRejectsInvalidNames checks that AbsPath does not turn a name that
+// TestExternalPathRejectsInvalidNames checks that ExternalPath does not turn a name that
 // is not a valid path, such as one with "..", into a host path outside of the
 // file system's root.
-func TestAbsPathRejectsInvalidNames(t *testing.T) {
+func TestExternalPathRejectsInvalidNames(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range getAllExceptAngryTestCaseList() {
@@ -90,25 +90,25 @@ func TestAbsPathRejectsInvalidNames(t *testing.T) {
 			defer ufsTesting.ValidateClose(t, fsys)()
 
 			for _, name := range []string{"..", "../outside.txt", "a/../../outside.txt", "/etc/passwd", ""} {
-				if got, err := AbsPath(fsys, name); err == nil {
-					t.Errorf("AbsPath(%q) = %q, want an error", name, got)
+				if got, err := ExternalPath(fsys, name); err == nil {
+					t.Errorf("ExternalPath(%q) = %q, want an error", name, got)
 				}
 			}
 		})
 	}
 }
 
-func TestAbsPathOSRootRejectsInvalidNames(t *testing.T) {
+func TestExternalPathOSRootRejectsInvalidNames(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ufsTesting.ValidateClose(t, root)()
 
-	if got, err := AbsPath(root, "../outside.txt"); err == nil {
-		t.Errorf("AbsPath(../outside.txt) = %q, want an error", got)
+	if got, err := ExternalPath(root, "../outside.txt"); err == nil {
+		t.Errorf("ExternalPath(../outside.txt) = %q, want an error", got)
 	}
-	if _, err := AbsPath(root, "inside.txt"); err != nil {
-		t.Errorf("AbsPath(inside.txt) = %v, want nil", err)
+	if _, err := ExternalPath(root, "inside.txt"); err != nil {
+		t.Errorf("ExternalPath(inside.txt) = %v, want nil", err)
 	}
 }

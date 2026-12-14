@@ -1619,20 +1619,20 @@ func TestNestFSReadDirArchiveInArchiveIsStable(t *testing.T) {
 	}
 }
 
-// noHostPathFS is a file system that implements AbsPathGetter but has no host
-// path for any of its files.
+// noHostPathFS is a file system that implements [types.ExternalPathGetFS] but
+// has no host path for any of its files.
 type noHostPathFS struct {
 	types.WriteFS
 }
 
-func (noHostPathFS) GetAbsPath(name string) (string, error) {
-	return "", &fs.PathError{Op: "abspath", Path: name, Err: errors.ErrUnsupported}
+func (noHostPathFS) ExternalPath(name string) (string, error) {
+	return "", &fs.PathError{Op: string(types.OpExternalPath), Path: name, Err: errors.ErrUnsupported}
 }
 
 // TestNestFSMountArchiveWithoutHostPath checks that an archive is still
-// mounted when the base file system implements AbsPathGetter but has no host
-// path for it, as a tempMountFS over an archive does: the archives inside it
-// must be opened through a file.
+// mounted when the base file system implements [types.ExternalPathGetFS] but
+// has no host path for it, as a tempMountFS over an archive does: the archives
+// inside it must be opened through a file.
 func TestNestFSMountArchiveWithoutHostPath(t *testing.T) {
 	base := noHostPathFS{mustBaseFS(t, archiveURIPrefix+testAssetsArchivesDir+"/nested-testassets.zip")}
 	nfs := makeNestFS(t.Context(), base)

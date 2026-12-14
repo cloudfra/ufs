@@ -14,17 +14,13 @@
 
 package core
 
-// GetAbsPath is [ufs.AbsPathGetter], which [localFSInterface] asks beside [fs.GlobFS].
+// ExternalPath is [types.ExternalPathGetFS], which the temporary directory
+// answers through the local file system behind it.
 
 import (
-	"path/filepath"
-
-	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs"
 )
 
-func (fsys *localFS) GetAbsPath(name string) (string, error) {
-	if err := validLocalPath(types.OpAbsPath, name); err != nil {
-		return "", err
-	}
-	return filepath.Abs(filepath.Join(fsys.osFS.Name(), name))
+func (fsys *tempMountFS) ExternalPath(name string) (string, error) {
+	return ufs.ExternalPath(fsys.lfs, name)
 }

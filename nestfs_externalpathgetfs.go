@@ -14,8 +14,8 @@
 
 package ufs
 
-// ExternalPath is [types.ExternalPathGetFS], given to the wrapped file system
-// when it answers it.
+// ExternalPath is [types.ExternalPathGetFS], answered by the file system that
+// holds name once the mounts of the nest are worked out.
 
 import (
 	"io/fs"
@@ -28,17 +28,27 @@ func (fsys *nestFS) ExternalPath(name string) (string, error) {
 	if err := fsys.validPath(types.OpExternalPath, name); err != nil {
 		return "", err
 	}
-	if rfs, ok := fsys.fsys.(types.ExternalPathGetFS); ok {
-		// The closed check and the lookup in the wrapped file system are one
-		// critical section with respect to this nest's Close.
-		fsys.mu.RLock()
-		if fsys.closed.Load() {
-			fsys.mu.RUnlock()
-			return "", ufserrors.NewPathError(types.OpExternalPath, name, fs.ErrClosed)
-		}
-		ext, err := rfs.ExternalPath(name)
-		fsys.mu.RUnlock()
-		return ext, err
+	// This stays out of the read section below: it reaches Stat and
+	// mountArchive, which take the locks of this same nest.
+	mountFS, subName, err := fsys.getFSAndSubpath(name)
+	if err != nil {
+		return "", err
 	}
-	return "", externalPathNotSupported(fsys, name)
+	hostFS, ok := mountFS.fsys.(types.ExternalPathGetFS)
+	if !ok {
+		return "", externalPathNotSupported(fsys, name)
+	}
+	// The closed check and the call into the file system are one critical
+	// section with respect to that nest's Close.
+	mountFS.mu.RLock()
+	if mountFS.closed.Load() {
+		mountFS.mu.RUnlock()
+		return "", ufserrors.NewPathError(types.OpExternalPath, name, fs.ErrClosed)
+	}
+	hostPath, err := hostFS.ExternalPath(subName)
+	mountFS.mu.RUnlock()
+	if err != nil {
+		return "", rewritePathError(err, name, subName)
+	}
+	return hostPath, nil
 }

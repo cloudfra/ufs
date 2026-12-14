@@ -239,9 +239,9 @@ the served FS lacks comes back as `errors.ErrUnsupported`
 (`ufserrors.NewUnimplemented` wraps it, and it travels as
 `codes.Unimplemented`). BatchCreate has no rpc: its value is a whole-batch
 fast path the served FS may or may not offer, which a client cannot tell
-across the wire. Hosts put
-`grpcfs.ServerOptions()` on their `grpc.Server` (message ceiling, keepalive
-policy) and call `Server.Shutdown` before `GracefulStop`, since Watch streams
+across the wire. Hosts put `grpcfs.ServerOptions()` on their `grpc.Server`
+(message ceiling, keepalive policy) and call `Server.Shutdown` before
+`GracefulStop`, since Watch streams
 otherwise keep it waiting; `grpcfs.DialOptions()` is the matching client side
 for `NewWithClient`.
 
@@ -309,7 +309,6 @@ system implements; `ufs.BatchCreate` is the same call for a caller holding a
 `WriteFS`. nestFS implements it: it asks each file system holding part of a
 batch once for that whole part, in the order of the first name it holds.
 `BatchCreate` in `drivers/testing` covers the interface for `WriteFS` drivers.
->>>>>>> ed39cde (nestfs: ask each file system holding part of a batch once)
 
 ### Concurrency
 

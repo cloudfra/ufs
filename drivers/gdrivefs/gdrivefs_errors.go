@@ -88,9 +88,9 @@ func initError(source credentialSource, err error) error {
 	}
 	switch source {
 	case sourceNone:
-		return fmt.Errorf("%w: no Google application default credentials were found; set GOOGLE_APPLICATION_CREDENTIALS, run gcloud auth application-default login, or provide ufs.credentialFile or %s: %v", ErrCredentialInvalid, accessTokenEnv, err)
+		return fmt.Errorf("%w: no Google application default credentials were found; set GOOGLE_APPLICATION_CREDENTIALS, run gcloud auth application-default login, or provide ufs.credential or %s: %v", ErrCredentialInvalid, accessTokenEnv, err)
 	case sourceFile:
-		return fmt.Errorf("%w: the credentials file named by ufs.credentialFile could not be used: %v", ErrCredentialInvalid, err)
+		return fmt.Errorf("%w: the credentials file named by ufs.credential could not be used: %v", ErrCredentialInvalid, err)
 	case sourceToken:
 		return fmt.Errorf("%w: the token in %s could not be used: %v", ErrCredentialInvalid, accessTokenEnv, err)
 	default:

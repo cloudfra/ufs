@@ -104,7 +104,7 @@ func TestParseGDriveURI(t *testing.T) {
 			want: driveSettings{rootID: "root", readOnly: false},
 		},
 		{
-			uri:  "gdrive://root?ufs.credentialFile=/secrets/drive.json",
+			uri:  "gdrive://root?ufs.credential=/secrets/drive.json",
 			want: driveSettings{rootID: "root", credentialFile: "/secrets/drive.json"},
 		},
 		{
@@ -140,7 +140,7 @@ func TestParseGDriveURI(t *testing.T) {
 			errContains: `invalid value "maybe"`,
 		},
 		{
-			uri:         "gdrive://root?ufs.credentialFile=",
+			uri:         "gdrive://root?ufs.credential=",
 			errContains: "is empty",
 		},
 		{

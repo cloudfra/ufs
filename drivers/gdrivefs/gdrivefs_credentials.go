@@ -39,7 +39,7 @@ const (
 	// is configured with (GOOGLE_APPLICATION_CREDENTIALS, gcloud, or the
 	// attached service account on GCP).
 	sourceNone credentialSource = iota
-	// sourceFile is a credentials JSON file named by ufs.credentialFile.
+	// sourceFile is a credentials JSON file named by ufs.credential.
 	sourceFile
 	// sourceToken is a raw OAuth access token from accessTokenEnv.
 	sourceToken
@@ -51,7 +51,7 @@ const (
 func (s credentialSource) String() string {
 	switch s {
 	case sourceFile:
-		return credentialFileParam
+		return credentialParam
 	case sourceToken:
 		return accessTokenEnv
 	case sourceAPIKey:
@@ -67,10 +67,10 @@ func resolveClientOptions(settings *driveSettings, getenv func(string) string) (
 	// An API key and a user credential cannot both apply: Google rejects a
 	// request that carries both, so say so instead of choosing silently.
 	if settings.apiKey != "" && (settings.credentialFile != "" || getenv(accessTokenEnv) != "") {
-		return nil, fmt.Errorf("ufs.apiKey cannot be combined with %s or ufs.credentialFile", accessTokenEnv)
+		return nil, fmt.Errorf("ufs.apiKey cannot be combined with %s or ufs.credential", accessTokenEnv)
 	}
 	if settings.credentialFile != "" && getenv(accessTokenEnv) != "" {
-		return nil, fmt.Errorf("ufs.credentialFile cannot be combined with %s", accessTokenEnv)
+		return nil, fmt.Errorf("ufs.credential cannot be combined with %s", accessTokenEnv)
 	}
 
 	switch {
@@ -83,7 +83,7 @@ func resolveClientOptions(settings *driveSettings, getenv func(string) string) (
 		// unreadable file by the name the mount table used.
 		data, err := os.ReadFile(settings.credentialFile)
 		if err != nil {
-			return nil, fmt.Errorf("%w: cannot read the credentials file named by %s: %v", ErrCredentialInvalid, credentialFileParam, err)
+			return nil, fmt.Errorf("%w: cannot read the credentials file named by %s: %v", ErrCredentialInvalid, credentialParam, err)
 		}
 		credType, err := credentialTypeOf(data)
 		if err != nil {
@@ -128,14 +128,14 @@ func credentialTypeOf(data []byte) (option.CredentialsType, error) {
 		Type string `json:"type"`
 	}
 	if err := json.Unmarshal(data, &declared); err != nil {
-		return "", fmt.Errorf("%w: the credentials file named by %s is not a JSON credentials file: %v", ErrCredentialInvalid, credentialFileParam, err)
+		return "", fmt.Errorf("%w: the credentials file named by %s is not a JSON credentials file: %v", ErrCredentialInvalid, credentialParam, err)
 	}
 	switch credType := option.CredentialsType(declared.Type); credType {
 	case option.ServiceAccount, option.AuthorizedUser, option.ImpersonatedServiceAccount, option.ExternalAccount:
 		return credType, nil
 	default:
 		return "", fmt.Errorf("%w: the credentials file named by %s declares type %q, expected one of %q, %q, %q or %q",
-			ErrCredentialInvalid, credentialFileParam, declared.Type,
+			ErrCredentialInvalid, credentialParam, declared.Type,
 			option.ServiceAccount, option.AuthorizedUser, option.ImpersonatedServiceAccount, option.ExternalAccount)
 	}
 }

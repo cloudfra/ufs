@@ -113,7 +113,7 @@ func TestInitError(t *testing.T) {
 			contains string
 		}{
 			{source: sourceNone, contains: "GOOGLE_APPLICATION_CREDENTIALS"},
-			{source: sourceFile, contains: "ufs.credentialFile"},
+			{source: sourceFile, contains: "ufs.credential"},
 			{source: sourceToken, contains: accessTokenEnv},
 			{source: sourceAPIKey, contains: "API key"},
 		}

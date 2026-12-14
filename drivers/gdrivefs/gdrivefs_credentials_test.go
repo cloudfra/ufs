@@ -195,7 +195,7 @@ func TestResolveClientOptions(t *testing.T) {
 			name:        "credential file with environment token",
 			settings:    driveSettings{rootID: "root", credentialFile: "/secrets/drive.json"},
 			env:         map[string]string{accessTokenEnv: "ya29.token"},
-			errContains: "ufs.credentialFile cannot be combined",
+			errContains: "ufs.credential cannot be combined",
 		},
 		{
 			name:        "credentials file that cannot be read",

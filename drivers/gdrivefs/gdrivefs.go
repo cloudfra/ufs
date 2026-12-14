@@ -24,7 +24,7 @@
 //	gdrive://<sharedDriveId> a shared drive root
 //
 // Credentials are resolved in order of specificity: a JSON credentials
-// file named by the ufs.credentialFile parameter, a raw OAuth access
+// file named by the ufs.credential parameter, a raw OAuth access
 // token in the UFS_GDRIVE_ACCESS_TOKEN environment variable, an API key
 // named by ufs.apiKey for publicly shared folders, and finally the
 // Google Application Default Credentials chain, which is the same one
@@ -54,9 +54,9 @@ const (
 	// point inside the file system rather than a setting of it.
 	driverParamPrefix = "ufs."
 
-	credentialFileParam = driverParamPrefix + "credentialFile"
-	apiKeyParam         = driverParamPrefix + "apiKey"
-	readOnlyParam       = driverParamPrefix + "readOnly"
+	credentialParam = driverParamPrefix + "credential"
+	apiKeyParam     = driverParamPrefix + "apiKey"
+	readOnlyParam   = driverParamPrefix + "readOnly"
 
 	// accessTokenEnv carries a raw OAuth access token. It is an environment
 	// variable and not a URI parameter because tokens are secrets and URIs
@@ -78,7 +78,7 @@ type driveSettings struct {
 	// rootID is the Drive item the file system is rooted at, rootName for My
 	// Drive.
 	rootID string
-	// credentialFile is the path named by ufs.credentialFile, "" when unset.
+	// credentialFile is the path named by ufs.credential, "" when unset.
 	credentialFile string
 	// apiKey is the value of ufs.apiKey, "" when unset.
 	apiKey string
@@ -124,20 +124,20 @@ func parseGDriveURI(name string, op types.OpType) (*driveSettings, error) {
 	}
 
 	q := u.Query()
-	for _, param := range []string{credentialFileParam, apiKeyParam, readOnlyParam} {
+	for _, param := range []string{credentialParam, apiKeyParam, readOnlyParam} {
 		if len(q[param]) > 1 {
 			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q given more than once", param))
 		}
 	}
 	for param := range q {
-		if strings.HasPrefix(param, driverParamPrefix) && param != credentialFileParam && param != apiKeyParam && param != readOnlyParam {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameter %q, valid parameters are %q, %q and %q", param, credentialFileParam, apiKeyParam, readOnlyParam))
+		if strings.HasPrefix(param, driverParamPrefix) && param != credentialParam && param != apiKeyParam && param != readOnlyParam {
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameter %q, valid parameters are %q, %q and %q", param, credentialParam, apiKeyParam, readOnlyParam))
 		}
 	}
-	if _, ok := q[credentialFileParam]; ok {
-		settings.credentialFile = q.Get(credentialFileParam)
+	if _, ok := q[credentialParam]; ok {
+		settings.credentialFile = q.Get(credentialParam)
 		if settings.credentialFile == "" {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q is empty, name the path of a credentials JSON file", credentialFileParam))
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q is empty, name the path of a credentials JSON file", credentialParam))
 		}
 	}
 	if _, ok := q[apiKeyParam]; ok {

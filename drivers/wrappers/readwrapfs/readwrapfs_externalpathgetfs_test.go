@@ -1,0 +1,55 @@
+// Copyright 2026 Cloudfra
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package readwrapfs
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/cloudfra/ufs"
+	"github.com/cloudfra/ufs/drivers/types"
+	ufsTesting "github.com/cloudfra/ufs/testing"
+)
+
+// TestExternalPathUsesTheWrappedFileSystem checks that covering a file system
+// with the standard library's read interfaces does not hide where its names sit:
+// a file system reached through a readWrapFS reports the paths the one below it
+// reports.
+func TestExternalPathUsesTheWrappedFileSystem(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	host, err := ufs.New(t.Context(), "file://"+dir)
+	if err != nil {
+		t.Fatalf("New(file://%s) = %v, want nil", dir, err)
+	}
+
+	fsys := FromFS(host)
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	hostFS, ok := fsys.(types.ExternalPathGetFS)
+	if !ok {
+		t.Fatalf("%T over a file system with host paths does not implement ExternalPathGetFS", fsys)
+	}
+	for _, name := range []string{".", "dir/file.txt"} {
+		got, err := hostFS.ExternalPath(name)
+		if err != nil {
+			t.Fatalf("ExternalPath(%q) = %v, want nil", name, err)
+		}
+		if want := filepath.Join(dir, filepath.FromSlash(name)); got != want {
+			t.Errorf("ExternalPath(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

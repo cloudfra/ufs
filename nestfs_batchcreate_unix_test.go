@@ -26,12 +26,12 @@ import (
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
-// TestNestFSBatchCreatePermOnUnix pins that the Perm a batch asks for reaches
-// the local directory a mount stands on as the requested mode, which only the
-// mount's own file system taking the whole group at once can do. The exact
-// mode lives here because a local directory keeps POSIX permission bits only
-// on Unix: a file written asking 0o600 comes back everyone-readable from
-// NTFS, whatever the create asked for.
+// TestNestFSBatchCreatePermOnUnix pins the exact permission bits a batch asks
+// a local directory mount to hold: the requested mode for one file and the
+// 0o600 default for a file that names none. The comparison lives here because
+// Windows synthesizes FileInfo.Mode() from the NTFS security descriptor, which
+// carries no mode narrower than writable; the untagged test checks what
+// survives there, that a written file is writable.
 func TestNestFSBatchCreatePermOnUnix(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -41,16 +41,13 @@ func TestNestFSBatchCreatePermOnUnix(t *testing.T) {
 
 	ufsTesting.Must(t, BatchCreate(fsys,
 		types.BatchFile{Name: "loc/mode.txt", Data: []byte("mode"), Perm: 0o600},
-		types.BatchFile{Name: "loc/deep/other.txt", Data: []byte("other")},
+		types.BatchFile{Name: "loc/plain.txt", Data: []byte("plain")},
 	))
-	info, err := osutil.Stat(filepath.Join(dir, "mode.txt"))
-	ufsTesting.Must(t, err)
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("the local directory holds mode %v at mode.txt, want %v", info.Mode().Perm(), fs.FileMode(0o600))
-	}
-	other, err := osutil.Stat(filepath.Join(dir, "deep", "other.txt"))
-	ufsTesting.Must(t, err)
-	if other.Mode().Perm()&0o200 == 0 {
-		t.Errorf("the local directory holds mode %v at deep/other.txt, want it writable by its owner", other.Mode().Perm())
+	for name, want := range map[string]fs.FileMode{"mode.txt": 0o600, "plain.txt": 0o600} {
+		info, err := osutil.Stat(filepath.Join(dir, name))
+		ufsTesting.Must(t, err)
+		if info.Mode().Perm() != want {
+			t.Errorf("the local directory holds mode %v at %s, want %v", info.Mode().Perm(), name, want)
+		}
 	}
 }

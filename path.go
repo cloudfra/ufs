@@ -20,7 +20,8 @@ import (
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
-// ExternalPath returns the path that name has outside of fsys, when it has one.
+// ExternalPath returns the absolute path that name has outside of fsys, when it
+// has one.
 //
 // Most file systems have no such path, and fsys then returns an error saying
 // so: use [types.ExternalPathGetFS] to know whether it can have one at all, and

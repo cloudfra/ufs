@@ -112,3 +112,43 @@ func TestExternalPathOSRootRejectsInvalidNames(t *testing.T) {
 		t.Errorf("ExternalPath(inside.txt) = %v, want nil", err)
 	}
 }
+
+// TestExternalPathOSRootOpenedRelatively checks that a root opened by a path
+// relative to the working directory answers an absolute path through this
+// package, which is what [types.ExternalPathGetFS] promises.
+func TestExternalPathOSRootOpenedRelatively(t *testing.T) {
+	t.Parallel()
+
+	dir, err := os.MkdirTemp(".", "externalpath-osroot-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("RemoveAll(%s) = %v, want nil", dir, err)
+		}
+	})
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatalf("os.OpenRoot(%q) = %v, want nil", dir, err)
+	}
+	defer ufsTesting.ValidateClose(t, root)()
+
+	for _, name := range []string{".", "sub/dir/deep.txt"} {
+		got, err := ExternalPath(root, name)
+		if err != nil {
+			t.Fatalf("ExternalPath(%q) = %v, want nil", name, err)
+		}
+		if !filepath.IsAbs(got) {
+			t.Errorf("ExternalPath(%q) = %q, want an absolute path", name, got)
+		}
+		if want := filepath.Join(absDir, filepath.FromSlash(name)); got != want {
+			t.Errorf("ExternalPath(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

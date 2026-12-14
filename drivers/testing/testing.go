@@ -37,6 +37,12 @@ type Args struct {
 	// Bucket indicates that the file system may not have an explicit directory structure.
 	Bucket bool
 
+	// NoAccessTime indicates that the file system keeps no access time of its own, so the
+	// access time it reports is one it took from somewhere else. A file system whose Stat
+	// hands back the platform's stat structure, as a local file system does, is otherwise
+	// judged on an access time it was never able to hold.
+	NoAccessTime bool
+
 	fsType reflect.Type
 }
 

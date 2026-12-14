@@ -139,7 +139,9 @@ type chtimesTreeFS interface {
 //   - The access time is compared only where Stat hands back the platform's own
 //     stat structure, which is the only way to read an access time at all
 //     through io/fs. *core.memFS stores no access time, so among the read-write
-//     fixtures only a local file system is judged on it.
+//     fixtures only a local file system is judged on it, and [Args.NoAccessTime]
+//     excuses a local file system standing in front of a file system that keeps
+//     none, which is what mounting one on the host builds.
 //   - A file system declared read-only through [Args.ReadOnly] cannot be seeded
 //     through itself, so its success path cannot be exercised: the read-only
 //     cases judge only that a change is refused. A driver test that wants a
@@ -160,7 +162,7 @@ func chtimesFS(t *testing.T, args Args, createFSFunc func(t *testing.T) types.Si
 		}
 		chtimesSetsTime(t, requireFSTypeFunc[chtimesWriteTestFS](t, createFSFunc))
 		chtimesZeroLeavesAlone(t, requireFSTypeFunc[chtimesWriteTestFS](t, createFSFunc))
-		chtimesAccessTime(t, requireFSTypeFunc[chtimesWriteTestFS](t, createFSFunc))
+		chtimesAccessTime(t, args, requireFSTypeFunc[chtimesWriteTestFS](t, createFSFunc))
 		chtimesRefused(t, requireFSTypeFunc[chtimesRefusedTestFS](t, createFSFunc))
 		chtimesClosed(t, requireFSTypeFunc[chtimesClosedTestFS](t, createFSFunc))
 		chtimesInvalidPaths(t, requireFSTypeFunc[chtimesInvalidPathsTestFS](t, createFSFunc))
@@ -217,9 +219,17 @@ func chtimesZeroLeavesAlone(t *testing.T, createFSFunc func(t *testing.T) chtime
 // whether this fixture can read one back, and [types.ChtimesFS] leaves a
 // backend that tracks no access time free to leave it untouched, so a fixture
 // that cannot see one reports that rather than passing silently.
-func chtimesAccessTime(t *testing.T, createFSFunc func(t *testing.T) chtimesWriteTestFS) {
+// [Args.NoAccessTime] says the same thing ahead of the cases, which is the only
+// way a local file system in front of a file system that keeps no access time
+// is excused: its Stat hands back the platform's own stat structure, so
+// [fileAtime] cannot tell that the access time in it was never the file
+// system's to keep.
+func chtimesAccessTime(t *testing.T, args Args, createFSFunc func(t *testing.T) chtimesWriteTestFS) {
 	t.Run("ChtimesAccessTime", func(t *testing.T) {
 		t.Parallel()
+		if args.NoAccessTime {
+			t.Skip("the file system keeps no access time, so the access time it reports is not its own")
+		}
 		for _, tc := range chtimesNodeCases {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()

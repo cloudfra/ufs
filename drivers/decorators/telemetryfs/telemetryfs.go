@@ -26,8 +26,9 @@
 // Each operation is a span named "ufs." followed by the operation, such as
 // "ufs.readfile", with the attributes ufs.operation, ufs.system (the URI
 // scheme of the wrapped file system) and ufs.path, which for a rename is the
-// old path, with the new one in ufs.new_path. A failed operation records
-// its error and sets the span status.
+// old path, with the new one in ufs.new_path, and for a batch create is the
+// first file, with the number of files in ufs.files. A failed operation
+// records its error and sets the span status.
 //
 // File system methods take no [context.Context], so a span cannot join the
 // span that is current in its caller. Spans are children of the span in the
@@ -49,9 +50,9 @@
 // # Files
 //
 // The implementation is split by the interface each method belongs to, one file
-// per interface: this one holds the decorator registration, the two file-system
-// values, what [types.SimpleFS] asks of them and the reporting the siblings
-// call, and the siblings named telemetryfs_<interface>.go hold the rest.
+// per interface: this one holds the decorator registration, the file-system
+// values and the reporting they share, what [types.SimpleFS] asks of them, and
+// the siblings named telemetryfs_<interface>.go hold the rest.
 package telemetryfs
 
 import (
@@ -73,9 +74,12 @@ import (
 )
 
 var (
-	_ types.FS       = (*telemetryFS)(nil)
-	_ types.RenameFS = (*telemetryFS)(nil)
-	_ types.Watcher  = (*watchTelemetryFS)(nil)
+	_ types.FS            = (*telemetryFS)(nil)
+	_ types.RenameFS      = (*telemetryFS)(nil)
+	_ types.Watcher       = (*watchTelemetryFS)(nil)
+	_ types.BatchCreateFS = (*batchTelemetryFS)(nil)
+	_ types.Watcher       = (*watchBatchTelemetryFS)(nil)
+	_ types.BatchCreateFS = (*watchBatchTelemetryFS)(nil)
 )
 
 const (
@@ -90,6 +94,7 @@ const (
 	systemKey    = attribute.Key("ufs.system")
 	pathKey      = attribute.Key("ufs.path")
 	newPathKey   = attribute.Key("ufs.new_path")
+	filesKey     = attribute.Key("ufs.files")
 	errorTypeKey = attribute.Key("error.type")
 )
 
@@ -184,6 +189,7 @@ const (
 	opMkdir
 	opCopyFile
 	opWriteFile
+	opBatchCreate
 	opExternalPath
 	numOperations
 )
@@ -216,6 +222,7 @@ var operationNames = [numOperations]string{
 	opMkdir:        "mkdir.single",
 	opCopyFile:     "copy",
 	opWriteFile:    "writefile",
+	opBatchCreate:  "batchcreate",
 	opExternalPath: "externalPath",
 }
 
@@ -288,6 +295,50 @@ type watchTelemetryFS struct {
 	watcher types.Watcher
 }
 
+// batchTelemetryFS is the decorator for a file system that implements
+// [types.BatchCreateFS]. It is a separate type so that the decorator only
+// claims to write batches when the file system it wraps does, since the
+// atomicity [types.BatchCreateFS] asks for is that file system's to keep.
+type batchTelemetryFS struct {
+	*telemetryFS
+	batch types.BatchCreateFS
+}
+
+// watchBatchTelemetryFS is the decorator for a file system that implements both
+// [types.Watcher] and [types.BatchCreateFS].
+type watchBatchTelemetryFS struct {
+	*watchTelemetryFS
+	batch types.BatchCreateFS
+}
+
+// BatchCreate writes files as one operation reported as ufs.batchcreate, named
+// after its first file with ufs.files holding how many there are; an empty batch
+// reports none.
+func (fsys *batchTelemetryFS) BatchCreate(files []types.BatchFile) error {
+	return fsys.reportBatchCreate(fsys.batch, files)
+}
+
+// BatchCreate writes files as one operation reported as ufs.batchcreate, named
+// after its first file with ufs.files holding how many there are; an empty batch
+// reports none.
+func (fsys *watchBatchTelemetryFS) BatchCreate(files []types.BatchFile) error {
+	return fsys.reportBatchCreate(fsys.batch, files)
+}
+
+// reportBatchCreate reports one whole batch as opBatchCreate, which batch writes.
+// Checking the names is left to that file system, so a bad name reaches the
+// report as the error it returns.
+func (fsys *telemetryFS) reportBatchCreate(batch types.BatchCreateFS, files []types.BatchFile) error {
+	span, start := fsys.begin(opBatchCreate)
+	err := batch.BatchCreate(files)
+	var name string
+	if len(files) > 0 {
+		name = files[0].Name
+	}
+	fsys.end(opBatchCreate, name, span, start, err, filesKey.Int(len(files)))
+	return err
+}
+
 // newTelemetryFS wraps inner as a [types.WriteFS] that reports its operations to
 // tracerProvider and meterProvider, as selected by cfg. Close always delegates
 // to inner without being reported.
@@ -332,8 +383,18 @@ func newTelemetryFS(ctx context.Context, inner types.WriteFS, cfg Options, trace
 		fsys.duration = duration
 	}
 
-	if w, ok := inner.(types.Watcher); ok {
-		return &watchTelemetryFS{telemetryFS: fsys, watcher: w}, nil
+	watcher, watches := inner.(types.Watcher)
+	batch, batches := inner.(types.BatchCreateFS)
+	switch {
+	case watches && batches:
+		return &watchBatchTelemetryFS{
+			watchTelemetryFS: &watchTelemetryFS{telemetryFS: fsys, watcher: watcher},
+			batch:            batch,
+		}, nil
+	case watches:
+		return &watchTelemetryFS{telemetryFS: fsys, watcher: watcher}, nil
+	case batches:
+		return &batchTelemetryFS{telemetryFS: fsys, batch: batch}, nil
 	}
 	return fsys, nil
 }
@@ -361,13 +422,14 @@ func (fsys *telemetryFS) begin(op operation) (trace.Span, time.Time) {
 	return span, start
 }
 
-func (fsys *telemetryFS) end(op operation, name string, span trace.Span, start time.Time, err error) {
-	fsys.endRename(op, name, "", span, start, err)
+func (fsys *telemetryFS) end(op operation, name string, span trace.Span, start time.Time, err error, extra ...attribute.KeyValue) {
+	fsys.endRename(op, name, "", span, start, err, extra...)
 }
 
 // endRename is end for an operation with a second path, newName, which is
-// reported as ufs.new_path unless it is empty.
-func (fsys *telemetryFS) endRename(op operation, name, newName string, span trace.Span, start time.Time, err error) {
+// reported as ufs.new_path unless it is empty. extra carries the attributes of
+// one operation only, such as the number of files in a batch.
+func (fsys *telemetryFS) endRename(op operation, name, newName string, span trace.Span, start time.Time, err error, extra ...attribute.KeyValue) {
 	if fsys.duration != nil {
 		fsys.duration.Record(fsys.ctx, time.Since(start).Seconds(), fsys.recordAttrs[op][classify(err)]...)
 	}
@@ -380,6 +442,9 @@ func (fsys *telemetryFS) endRename(op operation, name, newName string, span trac
 		span.SetAttributes(pathKey.String(name))
 		if newName != "" {
 			span.SetAttributes(newPathKey.String(newName))
+		}
+		if len(extra) > 0 {
+			span.SetAttributes(extra...)
 		}
 		if err != nil {
 			span.RecordError(err)

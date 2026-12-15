@@ -246,21 +246,21 @@ for `NewWithClient`.
 
 ### Supporting files
 
-| File                  | Purpose                                                                                  |
-| :-------------------- | :--------------------------------------------------------------------------------------- |
-| info.go               | fsInfo — concrete fs.FileInfo implementation                                             |
-| path.go, path_test.go | CwdPath and ExternalPath (resolves a virtual path to a host path)                        |
-| ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename |
-| internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                        |
-| internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                        |
-| internal/httputil/    | SSRF-hardened file download used by remote archives                                      |
-| internal/hashutil/    | New creates a hash by algorithm name; Checksum verifies digests                          |
-| internal/pathutil/    | Path helpers: Validate, RemovePrefix, Split, IsCwd, etc.                                 |
-| internal/ufserrors/   | Error helpers: Join, NewPathError, ErrDirNotEmpty                                        |
-| internal/notify/      | Prefix-matching change-event bus for in-process Watcher impls                            |
-| internal/globutil/    | GlobFS — fs.Glob for any FS that only provides ReadDir                                   |
-| testing_test.go       | Shared test harness used by each backend                                                 |
-| assets_test.go        | Test asset loading helpers                                                               |
+| File                  | Purpose                                                                                               |
+| :-------------------- | :---------------------------------------------------------------------------------------------------- |
+| info.go               | fsInfo — concrete fs.FileInfo implementation                                                          |
+| path.go, path_test.go | CwdPath and ExternalPath (resolves a virtual path to a host path)                                     |
+| ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename, BatchCreate |
+| internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                                     |
+| internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                                     |
+| internal/httputil/    | SSRF-hardened file download used by remote archives                                                   |
+| internal/hashutil/    | New creates a hash by algorithm name; Checksum verifies digests                                       |
+| internal/pathutil/    | Path helpers: Validate, RemovePrefix, Split, IsCwd, etc.                                              |
+| internal/ufserrors/   | Error helpers: Join, NewPathError, ErrDirNotEmpty                                                     |
+| internal/notify/      | Prefix-matching change-event bus for in-process Watcher impls                                         |
+| internal/globutil/    | GlobFS — fs.Glob for any FS that only provides ReadDir                                                |
+| testing_test.go       | Shared test harness used by each backend                                                              |
+| assets_test.go        | Test asset loading helpers                                                                            |
 
 ### Rename (`ops/rename.go`)
 
@@ -282,21 +282,29 @@ refuses an archive name whose `.d` directory exists, and unmounts archives at
 or below `oldPath` and stale ones at `newPath`. New drivers are covered by
 `Rename` in `drivers/testing`.
 
-### BatchCreate (`batch.go`)
+### BatchCreate (`ops/batchcreate.go`)
 
 ```go
-func BatchCreate(fsys WriteFS, files ...BatchFile) error
+func BatchCreate(fsys fs.FS, files ...BatchFile) error
 ```
 
 `BatchCreateFS` is optional and only for file systems that can write a batch
 atomically (all files or none, readers never see part of it), such as one
 database transaction; implementations may commit concurrent batches together.
-`ufs.BatchCreate` calls it when present and otherwise checks the names with
-`types.ValidateBatchFiles` before writing, then writes each file with
-MkdirAll + Create and sets the mode afterwards with Chmod when the driver
-implements ChmodFS, a file that names no `Perm` asking 0o600 (not atomic);
-where the file system cannot take a mode the file keeps the mode Create
-chose. New drivers are covered by `BatchCreate` in `drivers/testing`.
+`ops.BatchCreate` is the entry point: it uses `BatchCreateFS` when present and
+otherwise has `drivers/polyfills` write each file with `OpenFileFS` or
+`CreateFileFS`, asking `ChmodFS` for `Perm` only when that write did not already
+give the file the mode the batch asked for (a file that names no `Perm` asks
+0o600, and a file system that cannot take a mode keeps what its own write
+chose). The fallback is not atomic: the files before a failure stay written.
+Names are checked with `types.ValidateBatchFiles` first, so a bad or repeated
+name writes nothing, and a write failure is an `*fs.PathError` for
+`OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because
+whether it can write at all depends only on which optional interfaces the file
+system implements; `ufs.BatchCreate` is the same call for a caller holding a
+`WriteFS`. nestFS stays out of `BatchCreateFS`: a batch may cross mounts, where
+no atomicity spans. `BatchCreate` in `drivers/testing` covers the interface for
+`WriteFS` drivers.
 
 ### Concurrency
 

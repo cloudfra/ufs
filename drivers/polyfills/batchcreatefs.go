@@ -68,7 +68,7 @@ func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 // which takes no permission bits, and then asks for the mode through ChmodFS.
 func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFile) error {
 	for _, file := range files {
-		perm := requestedPerm(file)
+		perm := RequestedPerm(file)
 		if err := mkdirParent(fsys, file.Name); err != nil {
 			return batchCreateError(file.Name, err)
 		}
@@ -96,7 +96,7 @@ func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFil
 // already existed, and a new one whose mode the process umask trimmed.
 func batchCreateFromOpenFileFS(fsys types.OpenFileFS, files []types.BatchFile) error {
 	for _, file := range files {
-		perm := requestedPerm(file)
+		perm := RequestedPerm(file)
 		if err := mkdirParent(fsys, file.Name); err != nil {
 			return batchCreateError(file.Name, err)
 		}
@@ -152,9 +152,12 @@ func batchCreateError(name string, err error) error {
 	return ufserrors.NewPathError(types.OpBatchCreate, name, err)
 }
 
-// requestedPerm returns the permission bits a batch file asks its file system
-// to set, 0o600 when the file names no mode.
-func requestedPerm(file types.BatchFile) fs.FileMode {
+// RequestedPerm returns the permission bits a batch file asks its file system
+// to set, 0o600 when the file names no mode. A file system that writes a batch
+// of its own is asked for the same mode as one that takes the emulation here,
+// so the mode a batch names does not depend on which of the two paths it
+// reaches.
+func RequestedPerm(file types.BatchFile) fs.FileMode {
 	if perm := file.Perm & fs.ModePerm; perm != 0 {
 		return perm
 	}

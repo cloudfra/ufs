@@ -51,6 +51,12 @@ type batchGroup struct {
 // than through the nest: polyfills.BatchCreate hands a batch to any
 // [types.BatchCreateFS] it is given, so a nest passed here would answer with
 // its own BatchCreate and split the same names a second time.
+//
+// Each file of a part carries the mode [BatchCreate] would have asked for on
+// the way down: the file's permission bits, or 0o600 when it names no mode.
+// A file system that writes the part itself is then asked for the same mode
+// as one that only has [types.CreateFileFS] or [types.OpenFileFS] and takes
+// the file-at-a-time path, rather than left to choose a mode of its own.
 func (fsys *nestFS) BatchCreate(files []types.BatchFile) error {
 	if err := types.ValidateBatchFiles(types.OpBatchCreate, files); err != nil {
 		return err
@@ -74,7 +80,7 @@ func (fsys *nestFS) BatchCreate(files []types.BatchFile) error {
 		part.files = append(part.files, types.BatchFile{
 			Name: subName,
 			Data: file.Data,
-			Perm: file.Perm,
+			Perm: polyfills.RequestedPerm(file),
 		})
 	}
 	for _, owner := range order {

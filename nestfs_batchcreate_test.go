@@ -18,6 +18,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/cloudfra/ufs/drivers/types"
@@ -275,5 +276,76 @@ func TestNestFSBatchCreateOneCallPerFileSystem(t *testing.T) {
 	}
 	if _, err := osutil.ReadFile(filepath.Join(mounted, "deep", "a.txt", "bad.txt")); err == nil {
 		t.Error("the mount directory holds deep/a.txt/bad.txt, want the part stopped at its failing name")
+	}
+}
+
+// batchPartRecorder is a base file system that answers [types.BatchCreateFS] and
+// keeps every part it is asked to write, so a test can read what a nest hands
+// the file system that holds the batch, including the mode it asks for.
+type batchPartRecorder struct {
+	types.WriteFS
+
+	mu    sync.Mutex
+	parts [][]types.BatchFile
+}
+
+func (fsys *batchPartRecorder) BatchCreate(files []types.BatchFile) error {
+	fsys.mu.Lock()
+	defer fsys.mu.Unlock()
+	fsys.parts = append(fsys.parts, files)
+	return nil
+}
+
+func (fsys *batchPartRecorder) recorded() [][]types.BatchFile {
+	fsys.mu.Lock()
+	defer fsys.mu.Unlock()
+	return fsys.parts
+}
+
+// TestNestFSBatchCreateAsksForTheSameModeAsTheFallback pins the mode a nest
+// hands a mounted file system for each file of a part. A batch file that names
+// no mode is asked for 0o600, the same default [BatchCreate] gives a file
+// system that has no batch method of its own, and only the permission bits are
+// forwarded, because that is all a mode a file system sets can carry. Handing a
+// file system that answers [types.BatchCreateFS] itself a zero Perm instead
+// would leave the mode to its own choice, which is not the choice the same
+// batch makes anywhere else. The chain here is a nest whose mount is another
+// nest over a base that answers the batch call, so the mode is read after it
+// has been rewritten once and handed on a second time.
+func TestNestFSBatchCreateAsksForTheSameModeAsTheFallback(t *testing.T) {
+	t.Parallel()
+	rec := &batchPartRecorder{WriteFS: mustBaseFS(t, "memory://")}
+	inner := WrapNestFS(t.Context(), rec)
+	outer, err := NewFSBuilder("memory://").MountFS("m", inner).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, outer))
+
+	ufsTesting.Must(t, BatchCreate(outer,
+		types.BatchFile{Name: "m/plain.txt", Data: []byte("plain")},
+		types.BatchFile{Name: "m/mode.txt", Data: []byte("mode"), Perm: 0o644},
+		types.BatchFile{Name: "m/bits.txt", Data: []byte("bits"), Perm: fs.ModeSetuid | 0o600},
+	))
+
+	parts := rec.recorded()
+	if len(parts) != 1 {
+		t.Fatalf("the base file system was asked to write %d batches, want 1", len(parts))
+	}
+	want := map[string]fs.FileMode{
+		"plain.txt": 0o600,
+		"mode.txt":  0o644,
+		"bits.txt":  0o600,
+	}
+	if len(parts[0]) != len(want) {
+		t.Fatalf("the base file system was asked to write %d files, want %d", len(parts[0]), len(want))
+	}
+	for _, file := range parts[0] {
+		perm, ok := want[file.Name]
+		if !ok {
+			t.Errorf("the base file system was asked to write %q, want only the mount names", file.Name)
+			continue
+		}
+		if file.Perm != perm {
+			t.Errorf("BatchCreate asked mode %v for %q, want %v", file.Perm, file.Name, perm)
+		}
 	}
 }

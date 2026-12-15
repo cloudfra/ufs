@@ -51,3 +51,28 @@ func TestNestFSBatchCreatePermOnUnix(t *testing.T) {
 		}
 	}
 }
+
+// TestNestFSBatchCreatePermThroughNestedNestOnUnix pins the same two modes for
+// a batch whose names run through a second nest, so the mode is checked after
+// it has been rewritten once and handed on again: the requested bits for one
+// file and the 0o600 default for a file that names none.
+func TestNestFSBatchCreatePermThroughNestedNestOnUnix(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	inner := WrapNestFS(t.Context(), mustBaseFS(t, dir))
+	outer, err := NewFSBuilder("memory://").MountFS("m", inner).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, outer))
+
+	ufsTesting.Must(t, BatchCreate(outer,
+		types.BatchFile{Name: "m/mode.txt", Data: []byte("mode"), Perm: 0o640},
+		types.BatchFile{Name: "m/plain.txt", Data: []byte("plain")},
+	))
+	for name, want := range map[string]fs.FileMode{"mode.txt": 0o640, "plain.txt": 0o600} {
+		info, err := osutil.Stat(filepath.Join(dir, name))
+		ufsTesting.Must(t, err)
+		if info.Mode().Perm() != want {
+			t.Errorf("the local directory holds mode %v at %s, want %v", info.Mode().Perm(), name, want)
+		}
+	}
+}

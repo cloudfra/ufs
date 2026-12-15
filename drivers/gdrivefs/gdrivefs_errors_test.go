@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudfra/ufs/internal/google"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 )
@@ -109,13 +110,13 @@ func TestMapDriveError(t *testing.T) {
 func TestInitError(t *testing.T) {
 	t.Run("names the credential that was tried", func(t *testing.T) {
 		cases := []struct {
-			source   credentialSource
+			source   google.Source
 			contains string
 		}{
-			{source: sourceNone, contains: "GOOGLE_APPLICATION_CREDENTIALS"},
-			{source: sourceFile, contains: "ufs.credential"},
-			{source: sourceToken, contains: accessTokenEnv},
-			{source: sourceAPIKey, contains: "API key"},
+			{source: google.SourceADC, contains: "GOOGLE_APPLICATION_CREDENTIALS"},
+			{source: google.SourceCredentialFile, contains: "ufs.credential"},
+			{source: google.SourceAccessToken, contains: accessTokenEnv},
+			{source: google.SourceAPIKey, contains: "API key"},
 		}
 		for _, tc := range cases {
 			err := initError(tc.source, errors.New("bad credentials"))
@@ -130,7 +131,7 @@ func TestInitError(t *testing.T) {
 
 	t.Run("classifies an error the Drive API answered", func(t *testing.T) {
 		gerr := &googleapi.Error{Code: http.StatusForbidden, Message: "Drive API has not been used in project 1234567890 or it is not enabled.", Errors: []googleapi.ErrorItem{{Reason: "accessNotConfigured"}}}
-		err := initError(sourceNone, gerr)
+		err := initError(google.SourceADC, gerr)
 		if !errors.Is(err, ErrDriveAPINotEnabled) {
 			t.Errorf("got %v, want an error wrapping %v", err, ErrDriveAPINotEnabled)
 		}

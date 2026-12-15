@@ -27,6 +27,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/google"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -44,16 +45,15 @@ func newDriveService(ctx context.Context, uri string, settings *driveSettings) (
 // replaced, the seam the tests use to hold the whole bring-up against an
 // in-process fake.
 func newDriveServiceWithEndpoints(ctx context.Context, uri string, settings *driveSettings, tokenInfoEndpoint string, driveEndpoint string) (*drive.Service, error) {
-	clientOptions, err := resolveClientOptions(settings, os.Getenv)
+	clientOptions, source, err := resolveClientOptions(settings, os.Getenv)
 	if err != nil {
 		return nil, ufserrors.NewPathError(types.OpInit, uri, err)
 	}
-	source := credentialSourceOf(settings, os.Getenv)
 
 	// Only a raw token can be introspected: the other paths exchange secrets
 	// for a token inside the client, and their failures surface from the
 	// probes below.
-	if source == sourceToken {
+	if source == google.SourceAccessToken {
 		info, err := inspectAccessToken(ctx, tokenInfoEndpoint, os.Getenv(accessTokenEnv))
 		if err != nil {
 			return nil, ufserrors.NewPathError(types.OpInit, uri, err)
@@ -83,8 +83,8 @@ func newDriveServiceWithEndpoints(ctx context.Context, uri string, settings *dri
 // folder is missing"; an API key authenticates no user, so it cannot answer
 // about.get and goes straight to the root probe. The calls run on the
 // context the client itself was built with.
-func validateDriveAccess(svc *drive.Service, root []pathElement, source credentialSource) error {
-	if source != sourceAPIKey {
+func validateDriveAccess(svc *drive.Service, root []pathElement, source google.Source) error {
+	if source != google.SourceAPIKey {
 		if _, err := svc.About.Get().Fields("kind", "user", "storageQuota").Do(); err != nil {
 			return mapDriveError(err)
 		}
@@ -100,7 +100,7 @@ func validateDriveAccess(svc *drive.Service, root []pathElement, source credenti
 // read. Shared drives are matched by name through drives.list by the read
 // path; validation only walks My Drive, so a shared-drive name root fails
 // here until then.
-func resolveRoot(svc *drive.Service, root []pathElement, source credentialSource) error {
+func resolveRoot(svc *drive.Service, root []pathElement, source google.Source) error {
 	if len(root) == 0 {
 		return probeItem(svc, rootName, source)
 	}
@@ -125,14 +125,14 @@ func resolveRoot(svc *drive.Service, root []pathElement, source credentialSource
 // probeItem checks a single item is visible by ID. Drive answers 404 rather
 // than 403 for items the caller may not see, so existence and permission
 // share one answer.
-func probeItem(svc *drive.Service, id string, source credentialSource) error {
+func probeItem(svc *drive.Service, id string, source google.Source) error {
 	_, err := svc.Files.Get(id).Fields("id", "name", "mimeType").SupportsAllDrives(true).Do()
 	if err == nil {
 		return nil
 	}
 	var gerr *googleapi.Error
 	if errors.As(err, &gerr) && (gerr.Code == http.StatusNotFound || gerr.Code == http.StatusForbidden) {
-		if source == sourceFile && id == rootName {
+		if source == google.SourceCredentialFile && id == rootName {
 			return fmt.Errorf("%w: %q is not visible: a service account has no My Drive, name a shared drive or folder ID instead", ErrRootNotFound, rootName)
 		}
 		return fmt.Errorf("%w: %q does not exist or is not visible to these credentials", ErrRootNotFound, id)

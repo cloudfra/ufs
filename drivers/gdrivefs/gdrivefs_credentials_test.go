@@ -15,13 +15,9 @@
 package gdrivefs
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
-	"google.golang.org/api/option"
+	"github.com/cloudfra/ufs/internal/google"
 )
 
 // fakeEnv answers getenv from a map, standing in for the environment.
@@ -31,193 +27,60 @@ func fakeEnv(values map[string]string) func(string) string {
 	}
 }
 
-// notCredentialsFile writes a file that is not credentials and names it.
-func notCredentialsFile(tb testing.TB) string {
-	tb.Helper()
-	path := filepath.Join(tb.TempDir(), "not-credentials.json")
-	if err := os.WriteFile(path, []byte(`<html>not a credential</html>`), 0o600); err != nil {
-		tb.Fatal(err)
-	}
-	return path
-}
-
-func TestCredentialSourceOf(t *testing.T) {
+// TestResolveClientOptions covers what the gdrivefs wrapper adds to the
+// shared chain: the environment variable the token is read from, and the
+// Drive scopes on top of the credential's own options. The chain itself is
+// tested in internal/google.
+func TestResolveClientOptions(t *testing.T) {
 	testCases := []struct {
-		name     string
-		settings driveSettings
-		env      map[string]string
-		want     credentialSource
+		name       string
+		settings   driveSettings
+		env        map[string]string
+		wantSource google.Source
+		wantOpts   int
 	}{
 		{
-			name:     "nothing set falls back to application default credentials",
-			settings: driveSettings{},
-			env:      nil,
-			want:     sourceNone,
+			name:       "application default credentials ask for scopes only",
+			settings:   driveSettings{},
+			wantSource: google.SourceADC,
+			wantOpts:   1,
 		},
 		{
-			name:     "credential file",
-			settings: driveSettings{credentialFile: "/secrets/drive.json"},
-			env:      nil,
-			want:     sourceFile,
+			name:       "environment token",
+			settings:   driveSettings{},
+			env:        map[string]string{accessTokenEnv: "ya29.token"},
+			wantSource: google.SourceAccessToken,
+			wantOpts:   2,
 		},
 		{
-			name:     "environment token",
-			settings: driveSettings{},
-			env:      map[string]string{accessTokenEnv: "ya29.token"},
-			want:     sourceToken,
-		},
-		{
-			name:     "api key",
-			settings: driveSettings{apiKey: "AIzaSyTest"},
-			env:      nil,
-			want:     sourceAPIKey,
+			name:       "api key carries no scopes",
+			settings:   driveSettings{apiKey: "AIzaSyTest"},
+			wantSource: google.SourceAPIKey,
+			wantOpts:   1,
 		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := credentialSourceOf(&tc.settings, fakeEnv(tc.env))
-			if got != tc.want {
-				t.Errorf("got: %v, want: %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestCredentialTypeOf(t *testing.T) {
-	testCases := []struct {
-		name    string
-		json    string
-		want    option.CredentialsType
-		wantErr bool
-	}{
-		{
-			name: "service account",
-			json: `{"type":"service_account","client_email":"sa@project.iam.gserviceaccount.com"}`,
-			want: option.ServiceAccount,
-		},
-		{
-			name: "authorized user",
-			json: `{"type":"authorized_user","client_id":"x","client_secret":"y","refresh_token":"z"}`,
-			want: option.AuthorizedUser,
-		},
-		{
-			name: "external account",
-			json: `{"type":"external_account"}`,
-			want: option.ExternalAccount,
-		},
-		{
-			name:    "not JSON at all",
-			json:    `<html>not a credential</html>`,
-			wantErr: true,
-		},
-		{
-			name:    "type missing",
-			json:    `{"client_email":"sa@project.iam.gserviceaccount.com"}`,
-			wantErr: true,
-		},
-		{
-			name:    "type not accepted",
-			json:    `{"type":"gdch_service_account"}`,
-			wantErr: true,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := credentialTypeOf([]byte(tc.json))
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("want an error, got type %q", got)
-				}
-				if !errors.Is(err, ErrCredentialInvalid) {
-					t.Errorf("got %v, want an error wrapping %v", err, ErrCredentialInvalid)
-				}
-				return
-			}
+			opts, source, err := resolveClientOptions(&tc.settings, fakeEnv(tc.env))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != tc.want {
-				t.Errorf("got: %q, want: %q", got, tc.want)
+			if source != tc.wantSource {
+				t.Errorf("got source %v, want %v", source, tc.wantSource)
+			}
+			if len(opts) != tc.wantOpts {
+				t.Errorf("got %d client options, want %d", len(opts), tc.wantOpts)
 			}
 		})
 	}
 }
 
-func TestResolveClientOptions(t *testing.T) {
-	t.Run("each source builds options", func(t *testing.T) {
-		credentialsFile := filepath.Join(t.TempDir(), "drive.json")
-		if err := os.WriteFile(credentialsFile, []byte(`{"type":"service_account"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		settings := []*driveSettings{
-			{},
-			{credentialFile: credentialsFile},
-			{},
-			{apiKey: "AIzaSyTest"},
-		}
-		envs := []map[string]string{
-			nil,
-			nil,
-			{accessTokenEnv: "ya29.token"},
-			nil,
-		}
-		for i, setting := range settings {
-			opts, err := resolveClientOptions(setting, fakeEnv(envs[i]))
-			if err != nil {
-				t.Fatalf("case %d: %v", i, err)
-			}
-			if len(opts) == 0 {
-				t.Errorf("case %d: no client options returned", i)
-			}
-		}
-	})
-
-	testCases := []struct {
-		name        string
-		settings    driveSettings
-		env         map[string]string
-		errContains string
-	}{
-		{
-			name:        "api key with credential file",
-			settings:    driveSettings{apiKey: "AIzaSyTest", credentialFile: "/secrets/drive.json"},
-			errContains: "ufs.apiKey cannot be combined",
-		},
-		{
-			name:        "api key with environment token",
-			settings:    driveSettings{apiKey: "AIzaSyTest"},
-			env:         map[string]string{accessTokenEnv: "ya29.token"},
-			errContains: "ufs.apiKey cannot be combined",
-		},
-		{
-			name:        "credential file with environment token",
-			settings:    driveSettings{credentialFile: "/secrets/drive.json"},
-			env:         map[string]string{accessTokenEnv: "ya29.token"},
-			errContains: "ufs.credential cannot be combined",
-		},
-		{
-			name:        "credentials file that cannot be read",
-			settings:    driveSettings{credentialFile: "/secrets/missing.json"},
-			errContains: "cannot read the credentials file",
-		},
-		{
-			name:        "credentials file that is not a credentials file",
-			settings:    driveSettings{credentialFile: notCredentialsFile(t)},
-			errContains: "is not a JSON credentials file",
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			_, err := resolveClientOptions(&tc.settings, fakeEnv(tc.env))
-			if err == nil {
-				t.Fatalf("want error containing %q, got nil", tc.errContains)
-			}
-			if !strings.Contains(err.Error(), tc.errContains) {
-				t.Errorf("got: %q, want contains: %q", err, tc.errContains)
-			}
-		})
+// TestCredentialParamNames pins the parameter names to the shared ones so
+// gcsfs and gdrivefs cannot drift apart.
+func TestCredentialParamNames(t *testing.T) {
+	if credentialParam != google.ParamCredential || apiKeyParam != google.ParamAPIKey {
+		t.Errorf("gdrivefs parameters %q and %q differ from the shared %q and %q",
+			credentialParam, apiKeyParam, google.ParamCredential, google.ParamAPIKey)
 	}
 }

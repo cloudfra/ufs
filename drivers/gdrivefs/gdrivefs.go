@@ -51,6 +51,7 @@ import (
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/drivers/uri"
+	"github.com/cloudfra/ufs/internal/google"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -62,8 +63,11 @@ const (
 	// point inside the file system rather than a setting of it.
 	driverParamPrefix = "ufs."
 
-	credentialParam = driverParamPrefix + "credential"
-	apiKeyParam     = driverParamPrefix + "apiKey"
+	// credentialParam and apiKeyParam name the credential settings; the
+	// names are shared with drivers/gcsfs through internal/google, which
+	// resolves the same chain for both drivers.
+	credentialParam = google.ParamCredential
+	apiKeyParam     = google.ParamAPIKey
 	readOnlyParam   = driverParamPrefix + "readOnly"
 
 	// expandTypesParam lists the export formats each Google-native file

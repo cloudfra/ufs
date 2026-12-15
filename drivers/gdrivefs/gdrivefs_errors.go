@@ -20,10 +20,16 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/cloudfra/ufs/internal/google"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/googleapi"
 )
+
+// ErrCredentialInvalid says the credential Google was given is malformed,
+// expired or revoked. The same failure is reported by the credential
+// resolution shared with drivers/gcsfs, so the sentinel comes from there.
+var ErrCredentialInvalid = google.ErrCredentialInvalid
 
 // The sentinels below classify the reasons a Drive mount can fail to start.
 // They are wrapped with detail, so errors.Is finds the class while the
@@ -31,9 +37,6 @@ import (
 // prompt for a new token, to widen scopes, or to point an administrator at
 // the Google Workspace console.
 var (
-	// ErrCredentialInvalid says the credential Google was given is malformed,
-	// expired or revoked.
-	ErrCredentialInvalid = errors.New("invalid Google credentials")
 	// ErrCredentialScope says the credential is valid but its granted OAuth
 	// scopes do not include Google Drive.
 	ErrCredentialScope = errors.New("credentials lack Google Drive scope")
@@ -82,16 +85,16 @@ func mapDriveError(err error) error {
 
 // initError explains a Drive client that could not be built at all, naming
 // the credential that was tried so the fix is obvious.
-func initError(source credentialSource, err error) error {
+func initError(source google.Source, err error) error {
 	if classified := mapDriveError(err); classified != err {
 		return classified
 	}
 	switch source {
-	case sourceNone:
+	case google.SourceADC:
 		return fmt.Errorf("%w: no Google application default credentials were found; set GOOGLE_APPLICATION_CREDENTIALS, run gcloud auth application-default login, or provide ufs.credential or %s: %v", ErrCredentialInvalid, accessTokenEnv, err)
-	case sourceFile:
+	case google.SourceCredentialFile:
 		return fmt.Errorf("%w: the credentials file named by ufs.credential could not be used: %v", ErrCredentialInvalid, err)
-	case sourceToken:
+	case google.SourceAccessToken:
 		return fmt.Errorf("%w: the token in %s could not be used: %v", ErrCredentialInvalid, accessTokenEnv, err)
 	default:
 		return fmt.Errorf("%w: the API key could not be used: %v", ErrCredentialInvalid, err)

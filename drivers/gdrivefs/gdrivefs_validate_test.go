@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudfra/ufs/internal/google"
 	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
 )
@@ -93,7 +94,7 @@ func TestValidateDriveAccess(t *testing.T) {
 		name      string
 		answers   driveAnswers
 		root      []pathElement
-		source    credentialSource
+		source    google.Source
 		wantIs    error
 		contains  string
 		listCalls int
@@ -102,19 +103,19 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:    "user credential reaches about and the root",
 			answers: driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:    pinned,
-			source:  sourceNone,
+			source:  google.SourceADC,
 		},
 		{
 			name:    "api key skips about and reaches the root",
 			answers: driveAnswers{aboutStatus: http.StatusForbidden, aboutBody: `{"error":{"code":403,"message":"The request is missing a valid API key."}}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:    pinned,
-			source:  sourceAPIKey,
+			source:  google.SourceAPIKey,
 		},
 		{
 			name:     "drive api not enabled for the project",
 			answers:  driveAnswers{aboutStatus: http.StatusForbidden, aboutBody: `{"error":{"code":403,"message":"Drive API has not been used in project 1234567890 or it is not enabled.","errors":[{"domain":"usageLimits","reason":"accessNotConfigured","message":"Drive API has not been used in project 1234567890 or it is not enabled."}]}}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:     pinned,
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrDriveAPINotEnabled,
 			contains: "enable the Google Drive API",
 		},
@@ -122,7 +123,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "revoked token",
 			answers:  driveAnswers{aboutStatus: http.StatusUnauthorized, aboutBody: `{"error":{"code":401,"message":"Invalid Credentials","errors":[{"domain":"global","reason":"authError","message":"Invalid Credentials"}]}}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:     pinned,
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrCredentialInvalid,
 			contains: "malformed, expired or revoked",
 		},
@@ -130,7 +131,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "scope without drive",
 			answers:  driveAnswers{aboutStatus: http.StatusForbidden, aboutBody: `{"error":{"code":403,"message":"Insufficient Authentication Scopes for user user@example.com","errors":[{"domain":"global","reason":"insufficientPermissions"}]}}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:     pinned,
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrCredentialScope,
 			contains: "authorize with the scope",
 		},
@@ -138,7 +139,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "account without drive",
 			answers:  driveAnswers{aboutStatus: http.StatusForbidden, aboutBody: `{"error":{"code":403,"message":"The current user is not permitted to access this feature.","errors":[{"domain":"global","reason":"userAccessNotPermitted"}]}}`, filesStatus: http.StatusOK, filesBody: folder},
 			root:     pinned,
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrAccountNoDrive,
 			contains: "not licensed",
 		},
@@ -146,14 +147,14 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "pinned root missing or not shared",
 			answers:  driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesStatus: http.StatusNotFound, filesBody: `{"error":{"code":404,"message":"File not found: id (folderid)","errors":[{"domain":"global","reason":"notFound"}]}}`},
 			root:     pinned,
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrRootNotFound,
 			contains: "does not exist or is not visible",
 		},
 		{
 			name:     "service account naming root has no My Drive",
 			answers:  driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesStatus: http.StatusNotFound, filesBody: `{"error":{"code":404,"message":"File not found: id (root)","errors":[{"domain":"global","reason":"notFound"}]}}`},
-			source:   sourceFile,
+			source:   google.SourceCredentialFile,
 			wantIs:   ErrRootNotFound,
 			contains: "service account has no My Drive",
 		},
@@ -161,7 +162,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:    "folder named by name is walked",
 			answers: driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesListStatus: http.StatusOK, filesListBody: `{"files":[` + folder + `]}`},
 			root:    []pathElement{{name: "Photos"}},
-			source:  sourceNone,
+			source:  google.SourceADC,
 
 			listCalls: 1,
 		},
@@ -169,7 +170,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "name matching nothing under My Drive",
 			answers:  driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesListStatus: http.StatusOK, filesListBody: `{"files":[]}`},
 			root:     []pathElement{{name: "Photos"}},
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrRootNotFound,
 			contains: `no folder named "Photos"`,
 
@@ -179,7 +180,7 @@ func TestValidateDriveAccess(t *testing.T) {
 			name:     "name matching two folders is refused",
 			answers:  driveAnswers{aboutStatus: http.StatusOK, aboutBody: `{"kind":"drive#about"}`, filesListStatus: http.StatusOK, filesListBody: `{"files":[` + folder + `,` + folder + `]}`},
 			root:     []pathElement{{name: "Photos"}},
-			source:   sourceNone,
+			source:   google.SourceADC,
 			wantIs:   ErrRootNotFound,
 			contains: "more than one folder",
 
@@ -207,7 +208,7 @@ func TestValidateDriveAccess(t *testing.T) {
 					t.Errorf("got %q, want it to contain %q", err, tc.contains)
 				}
 			}
-			aboutProbes := map[bool]int{true: 1, false: 0}[tc.source != sourceAPIKey]
+			aboutProbes := map[bool]int{true: 1, false: 0}[tc.source != google.SourceAPIKey]
 			if aboutHits != aboutProbes {
 				t.Errorf("about.get calls: got %d, want %d for source %v", aboutHits, aboutProbes, tc.source)
 			}

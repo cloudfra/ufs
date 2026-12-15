@@ -69,6 +69,50 @@ func TestExternalPathOSRoot(t *testing.T) {
 	}
 }
 
+// TestExternalPathOSRootOpenedRelatively checks that a root opened by a path
+// relative to the working directory is still answered with an absolute path:
+// os.Root.Name reports the path os.OpenRoot was given, unchanged.
+func TestExternalPathOSRootOpenedRelatively(t *testing.T) {
+	t.Parallel()
+
+	dir, err := os.MkdirTemp(".", "externalpath-osroot-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("RemoveAll(%s) = %v, want nil", dir, err)
+		}
+	})
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatalf("os.OpenRoot(%q) = %v, want nil", dir, err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	for _, name := range []string{".", "sub/dir/file.txt"} {
+		got, err := polyfills.ExternalPath(root, name)
+		if err != nil {
+			t.Fatalf("ExternalPath(%q) = %v, want nil", name, err)
+		}
+		if !filepath.IsAbs(got) {
+			t.Errorf("ExternalPath(%q) = %q, want an absolute path", name, got)
+		}
+		if want := filepath.Join(absDir, filepath.FromSlash(name)); got != want {
+			t.Errorf("ExternalPath(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 // TestExternalPathNoHostPath checks that a file system with nothing on the host is
 // refused with an error naming it, and that a name that is not a valid path is
 // refused before any path is put together, so the answer never points above the

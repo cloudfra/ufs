@@ -20,10 +20,11 @@ import (
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-// ExternalPath returns the path that name has outside of fsys, keeping the
-// contract of [types.ExternalPathGetFS].
+// ExternalPath returns the absolute path that name has outside of fsys, keeping
+// the contract of [types.ExternalPathGetFS].
 //
 // fsys's own [types.ExternalPathGetFS] implementation is used when it has one.
 // Otherwise an [*os.Root] answers below the directory it opened, since that
@@ -39,7 +40,13 @@ func ExternalPath(fsys any, name string) (string, error) {
 		return "", err
 	}
 	if rFS, ok := fsys.(*os.Root); ok {
-		return filepath.Join(rFS.Name(), name), nil
+		// os.OpenRoot keeps the path it was given, so a root opened by a
+		// relative name reports one, and the interface promises an absolute path.
+		hostPath, err := filepath.Abs(filepath.Join(rFS.Name(), name))
+		if err != nil {
+			return "", ufserrors.NewPathError(types.OpExternalPath, name, err)
+		}
+		return hostPath, nil
 	}
 	return "", types.ExternalPathNotSupported(name, fsys)
 }

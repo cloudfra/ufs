@@ -34,17 +34,19 @@ import (
 // fsys's own [types.BatchCreateFS] implementation is used when it has one, so
 // the batch keeps its atomicity. Otherwise the files are written one at a time
 // with [types.OpenFileFS] or [types.CreateFileFS], which is not atomic: an
-// error partway through leaves the files before it written. [types.BatchFile.Perm]
-// is applied wherever the file system can take a mode: as the file is created
-// on the [types.OpenFileFS] path, and afterwards with [types.ChmodFS] on the
-// [types.CreateFileFS] path. A file system that implements none of them gets an
-// unimplemented error.
-// unimplemented error.
+// error partway through leaves the files before it written. A file system that
+// implements neither gets an unimplemented error.
 //
-// Unlike [types.BatchCreateFS], the emulated paths are not atomic and create a
-// missing parent directory with [MkdirAll] rather than in the same operation as
-// the file, so a file system that can create files but no directories needs its
-// parents to exist already.
+// [types.BatchFile.Perm] is applied wherever the file system can take a mode: as
+// the file is opened or created, and afterwards with [types.ChmodFS] when the
+// mode the write reported is not the one the batch asked for. A file system that
+// cannot change a mode keeps what its own write gave the file.
+//
+// The emulated paths create a missing parent directory with [MkdirAll] rather
+// than in the same operation as the file, so a file system that can create
+// files but no directories needs its parents to exist already. A file that
+// fails is reported as an [*fs.PathError] for [types.OpBatchCreate] naming that
+// file, whatever operation the emulation reached for.
 func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 	if cFS, ok := fsys.(types.BatchCreateFS); ok {
 		return cFS.BatchCreate(files)
@@ -62,32 +64,25 @@ func BatchCreate(fsys fs.FS, files []types.BatchFile) error {
 }
 
 // batchCreateFromCreateFileFS writes the batch one file at a time with Create,
-// which takes no permission bits, and then asks the file system's Chmod for
-// the mode — the batch's permission bits, or 0o600 when the batch names none,
-// so a Chmod is never asked with zero permission bits, which would clear the
-// mode Create chose. Without a Chmod the file system can carry out, the file
-// keeps whatever mode Create gave it.
+// which takes no permission bits, and then asks for the mode through ChmodFS.
 func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFile) error {
-	chmodFS, canChmod := fsys.(types.ChmodFS)
 	for _, file := range files {
+		perm := requestedPerm(file)
 		if err := mkdirParent(fsys, file.Name); err != nil {
-			return err
+			return batchCreateError(file.Name, err)
 		}
 		f, err := fsys.Create(file.Name)
 		if err != nil {
-			return err
+			return batchCreateError(file.Name, err)
 		}
+		// The handle that is already open answers the mode Create gave the
+		// file, which is the question a Chmod would otherwise ask for nothing.
+		info, statErr := f.Stat()
 		if err := writeWhole(f, file.Name, file.Data); err != nil {
-			return err
+			return batchCreateError(file.Name, err)
 		}
-		// Chmod runs after the write has closed its handle. A Chmod the
-		// file system says it does not support means it cannot take a
-		// mode, which the contract allows: the file keeps the mode
-		// Create gave. Any other Chmod error fails the entry.
-		if canChmod {
-			if err := chmodFS.Chmod(file.Name, requestedPerm(file)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-				return err
-			}
+		if err := batchChmod(fsys, file.Name, perm, info, statErr); err != nil {
+			return batchCreateError(file.Name, err)
 		}
 	}
 	return nil
@@ -95,22 +90,65 @@ func batchCreateFromCreateFileFS(fsys types.CreateFileFS, files []types.BatchFil
 
 // batchCreateFromOpenFileFS writes the batch one file at a time with OpenFile,
 // creating a missing file and truncating an existing one so that the whole
-// batch content is written and Perm applies. A batch file that names no mode
-// asks for 0o600, so a file the caller did not describe is not world-readable.
+// batch content is written. OpenFile takes the mode for a file it creates, and
+// the mode is asked through ChmodFS for the cases it cannot answer: a file that
+// already existed, and a new one whose mode the process umask trimmed.
 func batchCreateFromOpenFileFS(fsys types.OpenFileFS, files []types.BatchFile) error {
 	for _, file := range files {
+		perm := requestedPerm(file)
 		if err := mkdirParent(fsys, file.Name); err != nil {
-			return err
+			return batchCreateError(file.Name, err)
 		}
-		f, err := fsys.OpenFile(file.Name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, requestedPerm(file))
+		f, err := fsys.OpenFile(file.Name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 		if err != nil {
-			return err
+			return batchCreateError(file.Name, err)
 		}
+		info, statErr := f.Stat()
 		if err := writeWhole(f, file.Name, file.Data); err != nil {
-			return err
+			return batchCreateError(file.Name, err)
+		}
+		if err := batchChmod(fsys, file.Name, perm, info, statErr); err != nil {
+			return batchCreateError(file.Name, err)
 		}
 	}
 	return nil
+}
+
+// batchChmod sets perm on name unless the handle that wrote the file already
+// reports it, since the mode is asked for only where the file system can take
+// one and cannot already have given it. A handle that will not report its mode
+// is treated as needing the Chmod. The emulation trusts the mode a handle does
+// report: a file system whose Stat says something other than what it really set
+// is not asked to correct itself.
+//
+// The Chmod runs after the write has closed its handle, so a file system that
+// only commits its content at Close has the file in place before the mode is
+// set. A Chmod the file system says it does not support means it cannot take a
+// mode, which the contract allows: the file keeps the mode the write gave. Any
+// other Chmod error fails the entry.
+func batchChmod(fsys fs.FS, name string, perm fs.FileMode, info fs.FileInfo, statErr error) error {
+	if statErr == nil && info.Mode().Perm() == perm {
+		return nil
+	}
+	chmodFS, ok := fsys.(types.ChmodFS)
+	if !ok {
+		return nil
+	}
+	if err := chmodFS.Chmod(name, perm); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	return nil
+}
+
+// batchCreateError reports err as the [*fs.PathError] [types.BatchCreateFS]
+// promises for the file that failed: one naming the batch rather than the
+// operation the emulation happened to use, and holding the reason rather than
+// the file system's own path error, which names the same file twice.
+func batchCreateError(name string, err error) error {
+	if pathErr, ok := err.(*fs.PathError); ok { //nolint:errorlint // Only the outermost error names the path.
+		err = pathErr.Err
+	}
+	return ufserrors.NewPathError(types.OpBatchCreate, name, err)
 }
 
 // requestedPerm returns the permission bits a batch file asks its file system

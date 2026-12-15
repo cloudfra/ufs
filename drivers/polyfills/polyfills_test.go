@@ -49,6 +49,7 @@ type store struct {
 
 	mkdirCalls    []string
 	mkdirAllCalls []string
+	chmodCalls    int
 	batches       [][]string
 	copyCalls     []copyCall
 	writeCalls    []writeCall
@@ -62,6 +63,20 @@ type store struct {
 
 	// writeErrOn makes a write of that name fail outright.
 	writeErrOn string
+
+	// statErrOn makes the handle of that name fail to report its mode, the way
+	// a file system that cannot describe a file it has open does.
+	statErrOn string
+
+	// statPermOn makes the handle of that name report statPerm as its mode,
+	// which is how a handle that disagrees with the mode its own file system
+	// set behaves.
+	statPermOn string
+	statPerm   fs.FileMode
+
+	// mkdirAllErrOnExisting makes MkdirAll of a directory that is already
+	// there fail, which a strict MkdirAll does.
+	mkdirAllErrOnExisting bool
 }
 
 func newStore() *store {
@@ -135,6 +150,9 @@ func (s *store) mkdirAll(name string, perm fs.FileMode) error {
 	if !fs.ValidPath(name) || pathutil.IsCwd(name) {
 		return &fs.PathError{Op: "mkdir", Path: name, Err: fs.ErrInvalid}
 	}
+	if s.mkdirAllErrOnExisting && s.dirs[name] {
+		return &fs.PathError{Op: "mkdir", Path: name, Err: fs.ErrExist}
+	}
 	dir := pathutil.CwdPath
 	for _, part := range strings.Split(name, "/") {
 		dir = path.Join(dir, part)
@@ -154,6 +172,7 @@ func (s *store) create(name string) (types.File, error) {
 
 // chmod sets the permissions of a stored file, as a ChmodFS would.
 func (s *store) chmod(name string, mode fs.FileMode) error {
+	s.chmodCalls++
 	if _, ok := s.files[name]; !ok {
 		return &fs.PathError{Op: "chmod", Path: name, Err: fs.ErrNotExist}
 	}
@@ -297,6 +316,35 @@ func (f createChmodFS) Open(name string) (fs.File, error)         { return f.ope
 func (f createChmodFS) Create(name string) (types.File, error)    { return f.create(name) }
 func (f createChmodFS) Chmod(name string, mode fs.FileMode) error { return f.chmod(name, mode) }
 
+// openFileChmodFS implements [types.OpenFileFS] and [types.ChmodFS], a file
+// system that takes a mode as it opens the file and can also be asked for one
+// afterwards.
+type openFileChmodFS struct{ *store }
+
+func (f openFileChmodFS) Open(name string) (fs.File, error) { return f.open(name) }
+
+func (f openFileChmodFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
+	return f.openFile(name, flag, perm)
+}
+
+func (f openFileChmodFS) Chmod(name string, mode fs.FileMode) error { return f.chmod(name, mode) }
+
+// openFileCreateChmodFS implements [types.OpenFileFS], [types.CreateFileFS] and
+// [types.ChmodFS], so that which of the two writes the batch shows up in what
+// the Chmod has to make up for afterwards.
+type openFileCreateChmodFS struct{ *store }
+
+func (f openFileCreateChmodFS) Open(name string) (fs.File, error)      { return f.open(name) }
+func (f openFileCreateChmodFS) Create(name string) (types.File, error) { return f.create(name) }
+
+func (f openFileCreateChmodFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
+	return f.openFile(name, flag, perm)
+}
+
+func (f openFileCreateChmodFS) Chmod(name string, mode fs.FileMode) error {
+	return f.chmod(name, mode)
+}
+
 // fakeDir is the fs.File returned for a directory.
 type fakeDir struct{ name string }
 
@@ -324,10 +372,17 @@ func (h *fakeHandle) Stat() (fs.FileInfo, error) {
 	if h.closed {
 		return nil, &fs.PathError{Op: "stat", Path: h.name, Err: fs.ErrClosed}
 	}
+	if h.name == h.store.statErrOn {
+		return nil, &fs.PathError{Op: "stat", Path: h.name, Err: fs.ErrInvalid}
+	}
+	mode := h.store.perms[h.name]
+	if h.name == h.store.statPermOn {
+		mode = h.store.statPerm
+	}
 	return fakeInfo{
 		name: path.Base(h.name),
 		size: int64(len(h.store.files[h.name])),
-		mode: h.store.perms[h.name],
+		mode: mode,
 	}, nil
 }
 

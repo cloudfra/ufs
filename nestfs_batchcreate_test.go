@@ -18,9 +18,12 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -347,5 +350,132 @@ func TestNestFSBatchCreateAsksForTheSameModeAsTheFallback(t *testing.T) {
 		if file.Perm != perm {
 			t.Errorf("BatchCreate asked mode %v for %q, want %v", file.Perm, file.Name, perm)
 		}
+	}
+}
+
+// errChunkStopped is what a stopped write reports. It says nothing about the
+// file system behind the one that stopped it.
+var errChunkStopped = errors.New("write stopped partway through")
+
+// chunkStopFS is a file system that takes the whole part of a batch a nest
+// brings it and stops the write of one named file partway through its bytes.
+// parts records the parts it was asked for, so a test can read what one call
+// for one file system held.
+type chunkStopFS struct {
+	types.WriteFS
+
+	// name is the file whose write stops, as this file system sees it.
+	name string
+	// keep is how many bytes of that write go through before the refusal.
+	keep int
+
+	parts [][]types.BatchFile
+}
+
+var _ types.BatchCreateFS = (*chunkStopFS)(nil)
+
+// BatchCreate writes the part it is given to the file system below one file at a
+// time, which is where the stop of a write lands.
+func (fsys *chunkStopFS) BatchCreate(files []types.BatchFile) error {
+	fsys.parts = append(fsys.parts, slices.Clone(files))
+	return polyfills.BatchCreate(chunkStopView{WriteFS: fsys.WriteFS, name: fsys.name, keep: fsys.keep}, files)
+}
+
+// chunkStopView is [chunkStopFS] without its own batch write, so that the part
+// goes down one file at a time, and with a handle that stops for one name.
+type chunkStopView struct {
+	types.WriteFS
+
+	name string
+	keep int
+}
+
+// Create hands out a handle that refuses bytes past keep when name is the file
+// this file system was told to stop.
+func (fsys chunkStopView) Create(name string) (types.File, error) {
+	f, err := fsys.WriteFS.Create(name)
+	if err != nil {
+		return nil, err
+	}
+	if name != fsys.name {
+		return f, nil
+	}
+	return &chunkStopFile{File: f, name: name, keep: fsys.keep}, nil
+}
+
+// chunkStopFile is a file handle that lets keep bytes of a write through and
+// refuses the rest of it, which leaves the file holding what it was given.
+type chunkStopFile struct {
+	types.File
+
+	name    string
+	keep    int
+	written int
+}
+
+// Write puts the part of p that still fits and reports the rest as a failure.
+func (f *chunkStopFile) Write(p []byte) (int, error) {
+	if f.written >= f.keep {
+		return 0, &fs.PathError{Op: "write", Path: f.name, Err: errChunkStopped}
+	}
+	if room := f.keep - f.written; len(p) > room {
+		p = p[:room]
+	}
+	n, err := f.File.Write(p)
+	f.written += n
+	if err != nil {
+		return n, err
+	}
+	return n, &fs.PathError{Op: "write", Path: f.name, Err: errChunkStopped}
+}
+
+// TestNestFSBatchCreateStoppedPartWayThroughAMountWrite checks a nest against a
+// mount whose own write stops partway through a file: the failure comes back
+// naming the caller's path of that name, the mount holds the file as far as its
+// write got and nothing after it in the same part, and the part written before
+// it stays written. The nest writes one part per file system, so one stopped
+// write stops that file system alone.
+func TestNestFSBatchCreateStoppedPartWayThroughAMountWrite(t *testing.T) {
+	t.Parallel()
+	const stoppedContent = "a whole lot of content"
+	const kept = 3
+	stopper := &chunkStopFS{
+		WriteFS: mustBaseFS(t, "memory://chunk-stop"),
+		name:    "deep/a.txt",
+		keep:    kept,
+	}
+	fsys, err := NewFSBuilder("memory://").MountFS("loc", stopper).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+
+	err = BatchCreate(fsys,
+		types.BatchFile{Name: "base.txt", Data: []byte("base")},
+		types.BatchFile{Name: "loc/deep/a.txt", Data: []byte(stoppedContent)},
+		types.BatchFile{Name: "loc/deep/b.txt", Data: []byte("b")},
+		types.BatchFile{Name: "after.txt", Data: []byte("after")},
+	)
+	if !errors.Is(err, errChunkStopped) {
+		t.Fatalf("BatchCreate() = %v, want the stopped write to be reported", err)
+	}
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) {
+		t.Fatalf("BatchCreate() = %v, want an *fs.PathError", err)
+	}
+	if pathErr.Path != "loc/deep/a.txt" {
+		t.Errorf("BatchCreate() reported the path %q, want the caller's name of the file whose write stopped", pathErr.Path)
+	}
+
+	if len(stopper.parts) != 1 || len(stopper.parts[0]) != 2 {
+		t.Fatalf("the mount was asked for %v, want one part holding both of its names", stopper.parts)
+	}
+	if stopper.parts[0][0].Name != "deep/a.txt" || stopper.parts[0][1].Name != "deep/b.txt" {
+		t.Errorf("the mount was asked to write %v, want deep/a.txt then deep/b.txt", stopper.parts[0])
+	}
+	assertFileContent(t, fsys, "loc/deep/a.txt", stoppedContent[:kept])
+	if _, err := fsys.Stat("loc/deep/b.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(loc/deep/b.txt) = %v, want the name after the stopped write left unwritten", err)
+	}
+	for _, name := range []string{"base.txt", "after.txt"} {
+		assertFileContent(t, fsys, name, strings.TrimSuffix(name, ".txt"))
 	}
 }

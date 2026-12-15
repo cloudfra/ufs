@@ -34,7 +34,7 @@ type BatchFile struct {
 	Data []byte
 
 	// Perm holds the permission bits of the file, on file systems that store
-	// them. Zero means the permissions that Create uses.
+	// them. A file that names no mode asks for 0o600, owner read and write.
 	Perm fs.FileMode
 }
 

@@ -68,7 +68,7 @@ func TestBatchCreate(t *testing.T) {
 			wantCloses: 2,
 		},
 		{
-			name:       "emulated from CreateFileFS, which ignores Perm",
+			name:       "emulated from CreateFileFS without ChmodFS, which keeps the mode Create gave",
 			wrap:       func(s *store) fs.FS { return createFS{s} },
 			seed:       func(s *store) { s.seedDir("d") },
 			files:      twoFiles,
@@ -77,6 +77,37 @@ func TestBatchCreate(t *testing.T) {
 			wantDirs:   []string{"d"},
 			wantOpens:  2,
 			wantCloses: 2,
+		},
+		{
+			// Create takes no mode, so the Chmod does: the batch's bits
+			// arrive after the write.
+			name:       "emulated from CreateFileFS and ChmodFS, which sets the mode afterwards",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			seed:       func(s *store) { s.seedDir("d") },
+			files:      twoFiles,
+			wantFiles:  map[string]string{"a": "alpha", "d/b": "beta"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm, "d/b": filePerm},
+			wantDirs:   []string{"d"},
+			wantOpens:  2,
+			wantCloses: 2,
+		},
+		{
+			name:       "the Chmod path asks 0o600 for a file that names no mode",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("alpha")}},
+			wantFiles:  map[string]string{"a": "alpha"},
+			wantPerms:  map[string]fs.FileMode{"a": 0o600},
+			wantOpens:  1,
+			wantCloses: 1,
+		},
+		{
+			name:       "the OpenFile path asks 0o600 for a file that names no mode",
+			wrap:       func(s *store) fs.FS { return openFileFS{s} },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("alpha")}},
+			wantFiles:  map[string]string{"a": "alpha"},
+			wantPerms:  map[string]fs.FileMode{"a": 0o600},
+			wantOpens:  1,
+			wantCloses: 1,
 		},
 		{
 			// A missing O_CREATE or O_TRUNC in the emulated flags shows up

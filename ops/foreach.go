@@ -27,7 +27,8 @@ import (
 // the paths are collected via [fs.WalkDir] and iterated. f receives paths
 // relative to the root of fsys, following [fs.WalkDir] semantics, so the names
 // below dir keep dir as their prefix. The walk stops and returns the first
-// non-nil error from f.
+// non-nil error from f. A dir that is not a valid path, or that the file system
+// cannot read, is refused rather than walked as nothing.
 func ForEachFilename(fsys fs.FS, dir string, f func(string) error) error {
 	if !fs.ValidPath(dir) {
 		return &fs.PathError{Op: string(types.OpForEachFilename), Path: dir, Err: fs.ErrInvalid}
@@ -47,7 +48,8 @@ func ForEachFilename(fsys fs.FS, dir string, f func(string) error) error {
 // ForEachFileInfo calls f for each file (not directory) under dir, providing
 // its [fs.FileInfo]. It is the typed companion to [ForEachFilename] and prefers
 // a native [types.ForEachFileInfoIter] implementation when available, falling back to
-// [fs.WalkDir]. The walk stops and returns the first non-nil error from f.
+// [fs.WalkDir]. The walk stops and returns the first non-nil error from f, and
+// as in [ForEachFilename] a dir that cannot be read is refused.
 func ForEachFileInfo(fsys fs.FS, dir string, f func(fs.FileInfo) error) error {
 	if !fs.ValidPath(dir) {
 		return &fs.PathError{Op: string(types.OpForEachFileInfo), Path: dir, Err: fs.ErrInvalid}
@@ -69,11 +71,11 @@ func ForEachFileInfo(fsys fs.FS, dir string, f func(fs.FileInfo) error) error {
 }
 
 func excludeDirs(name string, d fs.DirEntry, err error) (bool, error) {
-	if pathutil.IsCwd(name) {
-		return true, nil
-	}
 	if err != nil {
 		return true, err
+	}
+	if pathutil.IsCwd(name) {
+		return true, nil
 	}
 	if d.IsDir() {
 		return true, nil

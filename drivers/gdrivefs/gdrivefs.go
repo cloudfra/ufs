@@ -50,6 +50,7 @@ import (
 	"strings"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/drivers/uri"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -120,13 +121,15 @@ func isGDriveURI(name string) bool {
 // parseGDriveURI splits name into a driveSettings, refusing a URI this
 // driver cannot honor so that a mount table typo fails at mount time.
 // net/url cannot be used for the whole URI: its host validation rejects
-// the percent escapes and colons Drive names need, so the scheme prefix,
-// path elements and query are split by hand and the elements percent-
-// decoded.
+// the percent escapes and colons Drive names need, so the scheme prefix
+// and path elements are split by hand and the elements percent-decoded.
+// The query belongs to uri.RemoveParameter, the way localFS reads its
+// own parameters.
 func parseGDriveURI(name string, op types.OpType) (*driveSettings, error) {
-	// The scheme prefix is cut by hand: the rest is the root path. Both
-	// gdrive://Reports and gdrive:Reports name the same walk.
-	rest, query, _ := strings.Cut(name, "?")
+	// The scheme prefix is cut by hand: the rest up to the query is the
+	// root path. Both gdrive://Reports and gdrive:Reports name the same
+	// walk.
+	rest, _, _ := strings.Cut(name, "?")
 	root, ok := strings.CutPrefix(rest, gdriveFSPrefix)
 	if !ok {
 		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' does not contain the gdrive: prefix", name))
@@ -142,42 +145,36 @@ func parseGDriveURI(name string, op types.OpType) (*driveSettings, error) {
 		settings.root = append(settings.root, splitPinned(element))
 	}
 
-	q, err := url.ParseQuery(query)
+	reduced, q, err := uri.RemoveParameter(name, []string{credentialParam, apiKeyParam, readOnlyParam, expandTypesParam})
 	if err != nil {
-		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("'%s' has an invalid query: %v", name, err))
+		return nil, ufserrors.NewPathError(op, name, err)
 	}
-	for _, param := range []string{credentialParam, apiKeyParam, readOnlyParam, expandTypesParam} {
-		if len(q[param]) > 1 {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q given more than once", param))
-		}
+	// The base package resolves mount-point query parameters before a
+	// driver sees the name, so a query pair left over names nothing.
+	if _, unknown, ok := strings.Cut(reduced, "?"); ok {
+		return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameters %q, only %s parameters are accepted", unknown, driverParamPrefix))
 	}
-	for param := range q {
-		if strings.HasPrefix(param, driverParamPrefix) && param != credentialParam && param != apiKeyParam && param != readOnlyParam && param != expandTypesParam {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("unknown parameter %q, valid parameters are %q, %q, %q and %q", param, credentialParam, apiKeyParam, readOnlyParam, expandTypesParam))
-		}
-	}
-	if _, ok := q[credentialParam]; ok {
-		settings.credentialFile = q.Get(credentialParam)
+	if value, ok := q[credentialParam]; ok {
+		settings.credentialFile = value
 		if settings.credentialFile == "" {
 			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q is empty, name the path of a credentials JSON file", credentialParam))
 		}
 	}
-	if _, ok := q[apiKeyParam]; ok {
-		settings.apiKey = q.Get(apiKeyParam)
+	if value, ok := q[apiKeyParam]; ok {
+		settings.apiKey = value
 		if settings.apiKey == "" {
 			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q is empty", apiKeyParam))
 		}
 	}
-	if _, ok := q[readOnlyParam]; ok {
-		readOnly, err := strconv.ParseBool(q.Get(readOnlyParam))
+	if value, ok := q[readOnlyParam]; ok {
+		readOnly, err := strconv.ParseBool(value)
 		if err != nil {
-			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("invalid value %q for parameter %q", q.Get(readOnlyParam), readOnlyParam))
+			return nil, ufserrors.NewPathError(op, name, fmt.Errorf("invalid value %q for parameter %q", value, readOnlyParam))
 		}
 		settings.readOnly = readOnly
 	}
-
-	if _, ok := q[expandTypesParam]; ok {
-		for _, format := range strings.Split(q.Get(expandTypesParam), ",") {
+	if value, ok := q[expandTypesParam]; ok {
+		for _, format := range strings.Split(value, ",") {
 			if format == "" {
 				return nil, ufserrors.NewPathError(op, name, fmt.Errorf("parameter %q has an empty format name", expandTypesParam))
 			}

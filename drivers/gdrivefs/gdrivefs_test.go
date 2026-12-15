@@ -130,8 +130,8 @@ func TestParseGDriveURI(t *testing.T) {
 			want: driveSettings{root: []pathElement{{name: "Shared", id: id}}, apiKey: "AIzaSyTest"},
 		},
 		{
-			uri:  "gdrive://root?memory:=scratch",
-			want: driveSettings{root: []pathElement{{name: "root"}}},
+			uri:         "gdrive://root?memory:=scratch",
+			errContains: "unknown parameters",
 		},
 		{
 			uri:  "gdrive://?ufs.gdrive.expandTypes=xlsx,csv",
@@ -162,8 +162,10 @@ func TestParseGDriveURI(t *testing.T) {
 			errContains: "empty format name",
 		},
 		{
-			uri:         "gdrive://folder?ufs.apiKey=a&ufs.apiKey=b",
-			errContains: "given more than once",
+			// uri.RemoveParameter reads a parameter written without a
+			// value as switched on, and takes a repeated one once.
+			uri:  "gdrive://root?ufs.readOnly&ufs.credential=/a&ufs.credential=/b",
+			want: driveSettings{root: []pathElement{{name: "root"}}, readOnly: true, credentialFile: "/a"},
 		},
 		{
 			uri:         "gdrive://root?ufs.apiKey=AIzaSyTest",

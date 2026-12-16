@@ -477,11 +477,11 @@ func TestAppendOption(t *testing.T) {
 		if got, want := base.String(), "memory://test?cache=null%3A&ro=true"; got != want {
 			t.Errorf("AppendOption() changed its input to %q, want %q", got, want)
 		}
-		if got, want := first.Query().Get(OptionsParam), "[{readOnly: true}]"; got != want {
+		if got, want := first.Query().Get(OptionsParam), "[{\"readOnly\":true}]"; got != want {
 			t.Errorf("options after one layer = %q, want %q", got, want)
 		}
 		query := second.Query()
-		if got, want := query.Get(OptionsParam), "[{readOnly: true}, {fault: {label: x, timeout: 1.5s, fail: false}}]"; got != want {
+		if got, want := query.Get(OptionsParam), "[{\"readOnly\":true},{\"fault\":{\"fail\":false,\"label\":\"x\",\"timeout\":\"1.5s\"}}]"; got != want {
 			t.Errorf("options after two layers = %q, want %q", got, want)
 		}
 		if got := query.Get("cache"); got != "null:" {
@@ -516,14 +516,14 @@ func TestAppendOption(t *testing.T) {
 		}
 		// The escaped pair stays escaped and in place; url.Values.Encode would have
 		// sorted the pairs and re-escaped the signature.
-		if got, want := first.String(), "memory://test?sig=a%26b&b=2&ufs.options=%5B%7BreadOnly%3A+true%7D%5D"; got != want {
+		if got, want := first.String(), "memory://test?sig=a%26b&b=2&ufs.options=%5B%7B%22readOnly%22%3Atrue%7D%5D"; got != want {
 			t.Errorf("AppendOption() = %q, want %q", got, want)
 		}
 		second, err := AppendOption(first, "fault", true)
 		if err != nil {
 			t.Fatalf("AppendOption(fault) = %v, want nil", err)
 		}
-		if got, want := second.RawQuery, "sig=a%26b&b=2&ufs.options=%5B%7BreadOnly%3A+true%7D%2C+%7Bfault%3A+true%7D%5D"; got != want {
+		if got, want := second.RawQuery, "sig=a%26b&b=2&ufs.options=%5B%7B%22readOnly%22%3Atrue%7D%2C%7B%22fault%22%3Atrue%7D%5D"; got != want {
 			t.Errorf("AppendOption() raw query = %q, want %q", got, want)
 		}
 	})

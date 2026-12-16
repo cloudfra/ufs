@@ -29,12 +29,12 @@
 package uri
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/httputil"
@@ -165,11 +165,13 @@ func AddParameter(u *url.URL, param, value string) (*url.URL, error) {
 }
 
 // OptionsParam is the URI query parameter that holds the decorators of a file
-// system, in the order they are applied. Its value is the decorator list in
-// YAML flow form, e.g. ufs.options=[{readOnly: true}], see [Option]. A query
-// parameter written without the "ufs." prefix names a mount point inside the
-// file system rather than a setting of it, so the parameter carries that
-// prefix, and an un-prefixed "options" pair is left exactly where it is.
+// system, in the order they are applied. Its value is the decorator list as a
+// JSON array, e.g. ufs.options=[{"readOnly":true}], see [Option]. The YAML flow
+// form the parameter was written in before, [{readOnly: true}], is one of the
+// shapes it still reads. A query parameter written without the "ufs." prefix
+// names a mount point inside the file system rather than a setting of it, so the
+// parameter carries that prefix, and an un-prefixed "options" pair is left
+// exactly where it is.
 const OptionsParam = "ufs.options"
 
 // Option configures one decorator of a file system. In YAML it is a mapping
@@ -300,80 +302,50 @@ func optionQueryPair(rawQuery string) *httputil.QueryPair {
 // encodeOptions renders opts as a single-line YAML flow sequence, e.g.
 // [{readOnly: true}, {fault: {errorRate: 0.25}}].
 func encodeOptions(opts []Option) (encoded string, err error) {
-	// yaml panics on values it cannot represent (e.g. channels and funcs),
-	// which is reported as an error instead.
+	// A marshaller of the caller's own can panic on a value yaml.v3 cannot
+	// represent (e.g. channels and funcs), which is reported as an error.
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-	for _, opt := range opts {
-		if leadingBreak(reflect.ValueOf(opt.Config)) {
-			// yaml.v3 writes such a string as a block scalar that reads back
-			// as something else ("\n" as "", "\na" not at all), so it is
-			// refused rather than recorded as a different value.
-			return "", fmt.Errorf("the configuration of %q holds a string that begins with a line break, which cannot be recorded in a URI", opt.Name)
+
+	// yaml.v3 does not write every string as text that reads back as that
+	// string: " #\n" comes back as "", "\nx" as "x", and either inside a list
+	// is written as a comment beside an empty value. So the configuration is
+	// first taken apart into plain maps, slices and scalars that hold its
+	// strings unchanged, and encoding/json writes those: one line, every string
+	// escaped exactly. The key names come from the decorator's yaml struct
+	// tags, so the text names what [ufs.DecodeOptions] reads a configuration
+	// by, and JSON text is one of the shapes yaml.v3 reads, so a URI written
+	// before this, with its keys unquoted, still reads.
+	written := make([]Option, len(opts))
+	list := make([]map[string]any, len(opts))
+	for at, opt := range opts {
+		value, err := optionValue(reflect.ValueOf(opt.Config))
+		if err != nil {
+			return "", fmt.Errorf("the configuration of %q cannot be held in a URI, %w", opt.Name, err)
 		}
+		written[at] = Option{Name: opt.Name, Config: value}
+		list[at] = map[string]any{opt.Name: value}
 	}
-	var node yaml.Node
-	if err := node.Encode(opts); err != nil {
-		return "", err
-	}
-	setFlowStyle(&node)
-	data, err := yaml.Marshal(&node)
+	text, err := json.Marshal(list)
 	if err != nil {
+		return "", fmt.Errorf("the configuration of a file system decorator, %w", err)
+	}
+	encoded = string(text)
+
+	// Writing this text and reading it back is what the mount code does next,
+	// so it is done once here: a configuration that still does not say what it
+	// was handed over as is refused, rather than recorded as a shorter one.
+	read, err := decodeOptions(encoded)
+	if err != nil {
+		return "", fmt.Errorf("the options written as %q cannot be read back, %w", encoded, err)
+	}
+	if err := sameOptions(written, read); err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(data)), nil
-}
-
-// leadingBreak reports whether v holds, anywhere inside it, a string that
-// begins with a line break.
-func leadingBreak(v reflect.Value) bool {
-	switch v.Kind() {
-	case reflect.String:
-		return strings.HasPrefix(v.String(), "\n") || strings.HasPrefix(v.String(), "\r")
-	case reflect.Pointer, reflect.Interface:
-		return !v.IsNil() && leadingBreak(v.Elem())
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() && leadingBreak(v.Field(i)) {
-				return true
-			}
-		}
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			if leadingBreak(v.Index(i)) {
-				return true
-			}
-		}
-	case reflect.Map:
-		for _, key := range v.MapKeys() {
-			if leadingBreak(key) || leadingBreak(v.MapIndex(key)) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// setFlowStyle puts every collection in node on one line, and double-quotes
-// every string that holds a line break or another control character.
-func setFlowStyle(node *yaml.Node) {
-	if node.Kind == yaml.ScalarNode {
-		// A multi-line string is a block scalar as Node.Encode writes it, and a
-		// string with another control character would carry it into the query
-		// as written: double-quoted, either is escaped onto one line.
-		multiLine := node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
-		if multiLine || node.Tag == "!!str" && strings.ContainsFunc(node.Value, unicode.IsControl) {
-			node.Style = yaml.DoubleQuotedStyle
-		}
-		return
-	}
-	node.Style |= yaml.FlowStyle
-	for _, child := range node.Content {
-		setFlowStyle(child)
-	}
+	return encoded, nil
 }
 
 // decodeOptions parses the value written by encodeOptions.

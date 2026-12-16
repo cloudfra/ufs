@@ -16,8 +16,12 @@ package uri
 
 import (
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"gopkg.in/yaml.v3"
 )
 
 // FuzzParameterRoundTrip adds a parameter to a URI and removes it again: the
@@ -92,6 +96,64 @@ func FuzzOptionsRoundTrip(f *testing.F) {
 	})
 }
 
+// FuzzNestedOptionsRoundTrip records a decorator whose configuration is any
+// YAML document, which is what a decorator with a list or a mapping of
+// settings hands over. FuzzOptionsRoundTrip can only reach a top-level string,
+// because it passes its input as one, so the shapes that lose characters
+// inside a list or a map are only reachable here: the fuzz input is decoded as
+// YAML and handed to AppendOption as the value it stands for.
+func FuzzNestedOptionsRoundTrip(f *testing.F) {
+	f.Add("memory://", "deco", `[" #\n", ok]`)
+	f.Add("memory://", "deco", `[{k: " #\n"}]`)
+	f.Add("file:///x?y=1", "fault", "{latency: 100ms, errorRate: 0.25}")
+	f.Fuzz(func(t *testing.T, raw string, name string, config string) {
+		u, err := url.Parse(raw)
+		if err != nil || !isDecoratorName(name) {
+			return
+		}
+		if _, had, err := RemoveOptions(u.String()); err != nil || had != nil {
+			return
+		}
+		var doc any
+		if err := yaml.Unmarshal([]byte(config), &doc); err != nil {
+			// Not something a decorator could hand over as its configuration.
+			return
+		}
+		added, err := AppendOption(u, name, doc)
+		if err != nil {
+			// A configuration that cannot be written back as it stands is
+			// refused, which is the other answer AppendOption is allowed.
+			return
+		}
+		if strings.ContainsAny(added.String(), "\r\n") {
+			t.Errorf("AppendOption(%q, %q, %#v) put a line break into the URI %q", u, name, doc, added)
+		}
+		reduced, opts, err := RemoveOptions(added.String())
+		if err != nil {
+			t.Fatalf("RemoveOptions(%q) = %v after AppendOption wrote it", added, err)
+		}
+		if len(opts) != 1 || opts[0].Name != name {
+			t.Fatalf("RemoveOptions(%q) = %v, want one option named %q", added, opts, name)
+		}
+		// encodeOptions has already compared the configuration against what it
+		// wrote; this compares it again after the query escaping and the pair
+		// removal a caller of RemoveOptions goes through. The comparison is
+		// against the plain value the configuration is written from, because a
+		// map key that is not a string is written as its text and reads back as
+		// the key type the decorator's own options type declares.
+		plain, err := optionValue(reflect.ValueOf(doc))
+		if err != nil {
+			t.Fatalf("optionValue(%#v) = %v after AppendOption wrote it", doc, err)
+		}
+		if !sameConfig(plain, opts[0].Config) {
+			t.Errorf("the configuration %s read back as %#v from %q, want the configuration it went in as", config, opts[0].Config, added)
+		}
+		if !sameURI(reduced, u.String()) {
+			t.Errorf("removing the options from %q gave %q, want %q", added, reduced, u.String())
+		}
+	})
+}
+
 // sameURI compares two URI strings, counting an empty query ("x?" and "x") as
 // no query: removing the only parameter of a URI that had none before may drop
 // the "?" it was added after, which loses nothing.
@@ -124,10 +186,10 @@ func isDecoratorName(name string) bool {
 	return true
 }
 
-// TestOptionStringsWithLineBreaks pins the two cases the options fuzzer found:
-// a string holding a line break round-trips escaped onto one line, and one
-// that begins with a line break, which yaml.v3 cannot write back faithfully,
-// is refused instead of being recorded as a different value.
+// TestOptionStringsWithLineBreaks pins the cases the options fuzzer found: a
+// string holding a line break is written escaped onto one line and reads back
+// as that string, and so does one that begins with a line break, which the yaml
+// text wrote back as a shorter string.
 func TestOptionStringsWithLineBreaks(t *testing.T) {
 	t.Parallel()
 	u := &url.URL{Scheme: "memory"}
@@ -147,9 +209,29 @@ func TestOptionStringsWithLineBreaks(t *testing.T) {
 			t.Errorf("config %q came back as %q", config, got)
 		}
 	}
-	for _, config := range []any{"\n", "\na", struct{ Text string }{"\nx"}, []string{"ok", "\r"}} {
-		if _, err := AppendOption(u, "deco", config); err == nil {
-			t.Errorf("AppendOption with %#v = nil, want an error rather than a value that reads back different", config)
+	for _, tc := range []struct {
+		config any
+		want   any
+	}{
+		{config: "\n", want: "\n"},
+		{config: "\na", want: "\na"},
+		{config: struct{ Text string }{"\nx"}, want: map[string]any{"text": "\nx"}},
+		{config: []string{"ok", "\r"}, want: []any{"ok", "\r"}},
+	} {
+		added, err := AppendOption(u, "deco", tc.config)
+		if err != nil {
+			t.Fatalf("AppendOption with %#v = %v, want it written on one line", tc.config, err)
+		}
+		if strings.ContainsAny(added.String(), "\r\n") {
+			t.Errorf("AppendOption with %#v put a line break into the URI %q", tc.config, added)
+			continue
+		}
+		_, opts, err := RemoveOptions(added.String())
+		if err != nil || len(opts) != 1 {
+			t.Fatalf("RemoveOptions(%q) = %v, %v", added, opts, err)
+		}
+		if diff := cmp.Diff(tc.want, opts[0].Config); diff != "" {
+			t.Errorf("the configuration %#v after the round trip is wrong (-want +got):\n%s", tc.config, diff)
 		}
 	}
 }

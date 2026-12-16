@@ -297,8 +297,7 @@ type watchTelemetryFS struct {
 
 // batchTelemetryFS is the decorator for a file system that implements
 // [types.BatchCreateFS]. It is a separate type so that the decorator only
-// claims to write batches when the file system it wraps does, since the
-// atomicity [types.BatchCreateFS] asks for is that file system's to keep.
+// claims to write batches when the file system it wraps does.
 type batchTelemetryFS struct {
 	*telemetryFS
 	batch types.BatchCreateFS

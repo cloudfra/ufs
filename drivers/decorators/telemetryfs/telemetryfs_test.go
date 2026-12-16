@@ -907,8 +907,8 @@ func (fsys *failBatchFS) BatchCreate([]types.BatchFile) error {
 
 // TestTelemetryBatchCreate checks that a batch reaches the file system the
 // decorator wraps as one call, and that the decorator claims
-// [types.BatchCreateFS] only of a file system that writes its own batches, which
-// is where the atomicity that interface asks for comes from.
+// [types.BatchCreateFS] only of a file system that writes its own batches, whose
+// BatchCreate it calls rather than emulating the batch itself.
 func TestTelemetryBatchCreate(t *testing.T) {
 	t.Parallel()
 
@@ -942,7 +942,7 @@ func TestTelemetryBatchCreate(t *testing.T) {
 				t.Errorf("%T is a types.BatchCreateFS = %t, want %t", fsys, batches, tc.wantBatch)
 			}
 
-			if err := ufs.BatchCreate(fsys, files...); err != nil {
+			if err := ops.BatchCreate(fsys, files...); err != nil {
 				t.Fatalf("BatchCreate() = %v, want nil", err)
 			}
 
@@ -963,9 +963,9 @@ func TestTelemetryBatchCreate(t *testing.T) {
 }
 
 // TestTelemetryBatchCreateNotClaimed checks that a batch of a file system with
-// no BatchCreate of its own is written one file at a time, and reported that
-// way: the decorator cannot promise the atomicity [types.BatchCreateFS] asks
-// for of a file system that does not give it.
+// no BatchCreate of its own is left to the file-by-file fallback: the decorator
+// does not claim [types.BatchCreateFS] it cannot pass through, so the batch is
+// written and reported one file at a time.
 func TestTelemetryBatchCreateNotClaimed(t *testing.T) {
 	t.Parallel()
 
@@ -976,7 +976,7 @@ func TestTelemetryBatchCreateNotClaimed(t *testing.T) {
 	if _, ok := fsys.(types.BatchCreateFS); ok {
 		t.Fatalf("%T is a types.BatchCreateFS, want the batch left to the file-by-file fallback", fsys)
 	}
-	if err := ufs.BatchCreate(fsys,
+	if err := ops.BatchCreate(fsys,
 		types.BatchFile{Name: "a.txt", Data: []byte("a")},
 		types.BatchFile{Name: "dir/b.txt", Data: []byte("b")},
 	); err != nil {

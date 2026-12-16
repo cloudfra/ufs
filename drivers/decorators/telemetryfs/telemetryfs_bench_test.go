@@ -17,8 +17,8 @@ package telemetryfs
 import (
 	"testing"
 
-	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/ops"
 
 	"github.com/cloudfra/ufs/drivers/core"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -155,7 +155,7 @@ func BenchmarkTelemetryBatchCreate(b *testing.B) {
 		}
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := ufs.BatchCreate(fsys, files...); err != nil {
+			if err := ops.BatchCreate(fsys, files...); err != nil {
 				b.Fatal(err)
 			}
 		}

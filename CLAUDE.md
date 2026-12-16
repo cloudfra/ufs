@@ -289,18 +289,19 @@ or below `oldPath` and stale ones at `newPath`. New drivers are covered by
 func BatchCreate(fsys fs.FS, files ...BatchFile) error
 ```
 
-`BatchCreateFS` is an optimization, not a promise: it writes a batch in one call
-instead of one per file, and a failed batch may leave part of it written, exactly
-like the fallback; implementations may commit concurrent batches together.
-Because the batch is not transactional, the write order is also the order a
+`BatchCreateFS` is an optimization, not a promise: BatchCreate is best effort
+and may partially succeed, exactly like the fallback; implementations may
+commit concurrent batches together. The write order is also the order a
 failure stops at, and it is not the caller's order when the file system routes
-names: what a failed batch left is not predictable from the list.
+names: what a failed batch left is not predictable from the list. A file
+system may still commit a whole batch at once where its back end allows it, as
+boltFS does in one transaction.
 `ops.BatchCreate` is the entry point: it uses `BatchCreateFS` when present and
 otherwise has `drivers/polyfills` write each file with `OpenFileFS` or
 `CreateFileFS`, asking `ChmodFS` for `Perm` only when that write did not already
 give the file the mode the batch asked for (a file that names no `Perm` asks
 0o600, and a file system that cannot take a mode keeps what its own write
-chose). The fallback is not atomic: the files before a failure stay written.
+chose). The files before a failure stay written.
 Names are checked with `types.ValidateBatchFiles` first, so a bad or repeated
 name writes nothing, and a write failure is an `*fs.PathError` for
 `OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because

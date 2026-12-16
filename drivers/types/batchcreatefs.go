@@ -26,13 +26,12 @@ type BatchCreateFS interface {
 
 	// BatchCreate writes every file in files. Within the part a single file
 	// system writes, the files go in the order they appear in files; a file
-	// system that routes names to others, such as a nest with mounts, writes
-	// each part separately, so the order across those parts is not the
-	// caller's order. Missing parent directories are created, an existing
-	// file is replaced, names must be unique within one batch, and an empty
-	// batch does nothing. [BatchFile.Perm] is applied where the file system
-	// can take a mode, and otherwise the file keeps whatever mode the file
-	// system chose.
+	// system that routes names to others may write each part separately, so
+	// the order across those parts is not the caller's order. Missing parent
+	// directories are created, an existing file is replaced, names must be
+	// unique within one batch, and an empty batch does nothing.
+	// [BatchFile.Perm] is applied where the file system can take a mode, and
+	// otherwise the file keeps whatever mode the file system chose.
 	//
 	// It returns an [*fs.PathError] for the first file that fails: one
 	// wrapping [fs.ErrInvalid] if its name is invalid, is the root or repeats

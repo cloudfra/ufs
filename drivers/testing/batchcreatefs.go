@@ -32,9 +32,11 @@ import (
 // directories, replace existing files, and a name that is invalid or repeated
 // fails before anything is written. A batch stopped by a failing write is
 // best effort and may have left part of it written, in an order a caller
-// cannot predict, so the suite asks what a failure reports but never what it
-// left behind. Its files are kept below "bc", apart from anything a test
-// backend is seeded with.
+// cannot predict, so a file system that writes one file at a time is never
+// asked what a failure left behind. One that writes the whole batch itself is
+// asked to write nothing when it refuses the batch, which is what a file
+// system with one operation for a whole batch does. Its files are kept below
+// "bc", apart from anything a test backend is seeded with.
 func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteFS) {
 	t.Run("BatchCreate", func(t *testing.T) {
 		t.Parallel()
@@ -224,6 +226,12 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 					t.Errorf("Stat(bc/dir) = %v, %v, want a directory", info, err)
 				}
 				assertBatchFiles(t, fsys, map[string]string{"bc/file.txt": "file"})
+				if _, ok := fsys.(types.BatchCreateFS); !ok {
+					return
+				}
+				if _, err := fsys.Stat("bc/first.txt"); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("Stat(bc/first.txt) = %v, want %v: a failed batch writes nothing", err, fs.ErrNotExist)
+				}
 			})
 		}
 
@@ -260,6 +268,15 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				}
 				if info, err := fsys.Stat("bc"); err != nil || !info.IsDir() {
 					t.Errorf("Stat(bc) = %v, %v, want a directory", info, err)
+				}
+				if _, ok := fsys.(types.BatchCreateFS); !ok {
+					return
+				}
+				for _, name := range []string{"bc/first.txt", "bc/x.txt", "bc/x.txt/a.txt"} {
+					if info, err := fsys.Stat(name); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("Stat(%q) = %v, %v, want %v: a failed batch writes nothing",
+							name, info, err, fs.ErrNotExist)
+					}
 				}
 			})
 		}

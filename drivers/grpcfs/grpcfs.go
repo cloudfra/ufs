@@ -27,8 +27,8 @@
 // back as that same sentinel. What stays off the wire is what a client cannot
 // hold or cannot be promised: Close and Release, which act on the server's
 // file system for every client at once; IsSame, InnerFS and ExternalPath,
-// which are not questions about locations; and BatchCreate, whose all-or-none
-// promise a client cannot know the served file system keeps when it is built.
+// which are not questions about locations; and BatchCreate, whose value is a
+// whole-batch fast path the client cannot know the served file system offers.
 // OpenFile has no rpc because the service holds no handle open: the client
 // answers it from Open and Create.
 //

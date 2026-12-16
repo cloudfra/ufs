@@ -43,13 +43,6 @@ type Args struct {
 	// judged on an access time it was never able to hold.
 	NoAccessTime bool
 
-	// BatchAtomic indicates that a failed [ufs.BatchCreate] leaves nothing
-	// written: the file system implements [types.BatchCreateFS] and commits a
-	// batch all at once. BatchCreate suites assert a failed batch wrote
-	// nothing only when this is set, because neither a per-file fallback nor
-	// the interface itself promises it.
-	BatchAtomic bool
-
 	fsType reflect.Type
 }
 

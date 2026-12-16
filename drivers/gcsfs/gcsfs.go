@@ -40,6 +40,8 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/drivers/uri"
+	"github.com/cloudfra/ufs/internal/google"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"google.golang.org/api/googleapi"
@@ -363,24 +365,49 @@ func (fsys *gcsFS) Close() error {
 }
 
 // New returns a file system for the gs://bucket/dir URI name, authenticating
-// with the default Google Cloud credentials. When no credentials are available
-// it falls back to unauthenticated access, which works for public buckets.
+// with the credential the URI names — ufs.credential or ufs.apiKey, resolved
+// by the chain internal/google shares with drivers/gdrivefs. With no such
+// parameter it uses the default Google Cloud credentials, and when those are
+// unavailable it falls back to unauthenticated access, which works for
+// public buckets.
 func New(ctx context.Context, name string) (types.WriteFS, error) {
 	return makeGCSFS(ctx, name)
 }
 
 func makeGCSFS(ctx context.Context, name string) (*gcsFS, error) {
-	gcsClient, err := storage.NewClient(ctx)
+	_, params, err := uri.RemoveParameter(name, []string{google.ParamCredential, google.ParamAPIKey})
 	if err != nil {
-		if strings.Contains(err.Error(), "credentials") {
-			noauthGCSClient, noauthErr := storage.NewClient(ctx, option.WithoutAuthentication())
-			if noauthErr != nil {
-				return nil, err
-			}
-			gcsClient = noauthGCSClient
-		} else {
+		return nil, err
+	}
+	settings := google.Settings{}
+	if settings.CredentialFile, _ = params[google.ParamCredential]; settings.CredentialFile == "" {
+		if _, ok := params[google.ParamCredential]; ok {
+			return nil, fmt.Errorf("parameter %q is empty, name the path of a credentials JSON file", google.ParamCredential)
+		}
+	}
+	if settings.APIKey, _ = params[google.ParamAPIKey]; settings.APIKey == "" {
+		if _, ok := params[google.ParamAPIKey]; ok {
+			return nil, fmt.Errorf("parameter %q is empty", google.ParamAPIKey)
+		}
+	}
+	clientOptions, source, err := google.Resolve(settings)
+	if err != nil {
+		return nil, err
+	}
+	gcsClient, err := storage.NewClient(ctx, clientOptions...)
+	if err != nil {
+		// Only the application default chain's failure to find a credential
+		// falls back to unauthenticated access: an explicitly named
+		// credential that cannot be used is an error, not a request to go
+		// anonymous.
+		if source != google.SourceADC || !strings.Contains(err.Error(), "credentials") {
 			return nil, err
 		}
+		noauthGCSClient, noauthErr := storage.NewClient(ctx, option.WithoutAuthentication())
+		if noauthErr != nil {
+			return nil, err
+		}
+		gcsClient = noauthGCSClient
 	}
 
 	return makeGCSFSWithClient(ctx, gcsClient, name)

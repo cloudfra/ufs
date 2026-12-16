@@ -65,7 +65,11 @@ func (fsys *boltFS) BatchCreate(files []types.BatchFile) error {
 		file := &files[i]
 		perm := file.Perm.Perm()
 		if perm == 0 {
-			perm = fs.ModePerm
+			// A file that names no mode is stored with 0o600, the default
+			// drivers/polyfills/batchcreatefs.go gives such an entry, so the
+			// mode does not depend on whether the file system answers
+			// BatchCreate itself.
+			perm = 0o600
 		}
 		record, err := encodeBoltRecord(perm, now, file.Data)
 		if err != nil {

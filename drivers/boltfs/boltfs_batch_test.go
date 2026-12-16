@@ -78,16 +78,24 @@ func TestBoltBatchCreateWatch(t *testing.T) {
 	}
 }
 
+// TestBoltBatchCreatePerm pins the mode a batch file gets: the permission bits
+// it names, and 0o600 when it names none, the default drivers/polyfills gives a
+// batch entry that names no mode.
 func TestBoltBatchCreatePerm(t *testing.T) {
 	fsys := newTestBoltFS(t)
 	err := ops.BatchCreate(fsys,
 		types.BatchFile{Name: "default.txt"},
 		types.BatchFile{Name: "private.txt", Perm: 0o600},
+		types.BatchFile{Name: "open.txt", Perm: 0o755},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]fs.FileMode{"default.txt": fs.ModePerm, "private.txt": 0o600} {
+	for name, want := range map[string]fs.FileMode{
+		"default.txt": 0o600,
+		"private.txt": 0o600,
+		"open.txt":    0o755,
+	} {
 		info, err := fsys.Stat(name)
 		if err != nil {
 			t.Fatal(err)

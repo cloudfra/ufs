@@ -571,7 +571,7 @@ message WatchResponse {
 // [types.BatchCreateFS.BatchCreate] is an optimization: its value is a
 // whole-batch fast path the served file system may or may not offer, which a
 // client cannot tell across the wire, so a client writes a batch one file at a
-// time, as ufs.BatchCreate does for any file system without the interface.
+// time, as ops.BatchCreate does for any file system without the interface.
 //
 // [types.WrapperFS.InnerFS] hands back an [fs.FS] value rather than data,
 // [types.MountedArchiveDirFS] describes how a file system lays out its own

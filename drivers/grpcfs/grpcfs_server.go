@@ -49,7 +49,8 @@ var errShutdown = status.Error(codes.Unavailable, "grpcfs: server is shut down")
 // emulation of a change stream. [types.BatchCreateFS] has no rpc: its value is
 // a whole-batch fast path the served file system may or may not offer, which a
 // client cannot tell across the wire, so a client writes a batch one file at a
-// time, as [ufs.BatchCreate] does for any file system without the interface.
+// time, as the ops.BatchCreate fallback does for any file system without the
+// interface.
 //
 // Close and Release are deliberately not called here. The service has no rpc for
 // either — see the service comment — and a server cannot decide when every client

@@ -26,6 +26,7 @@ import (
 	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
+	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
@@ -52,7 +53,7 @@ func TestNestFSBatchCreateAcrossMounts(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	ufsTesting.Must(t, BatchCreate(fsys,
+	ufsTesting.Must(t, ops.BatchCreate(fsys,
 		types.BatchFile{Name: "base.txt", Data: []byte("base")},
 		types.BatchFile{Name: "one/here/file.txt", Data: []byte("one")},
 		types.BatchFile{Name: "two/deep/there/file.txt", Data: []byte("two")},
@@ -75,7 +76,7 @@ func TestNestFSBatchCreateMountHidesBase(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	ufsTesting.Must(t, BatchCreate(fsys, types.BatchFile{Name: "m/deep/file.txt", Data: []byte("mounted")}))
+	ufsTesting.Must(t, ops.BatchCreate(fsys, types.BatchFile{Name: "m/deep/file.txt", Data: []byte("mounted")}))
 	assertFileContent(t, fsys, "m/deep/file.txt", "mounted")
 	assertNotExist(t, fsys, "m/hidden.txt")
 
@@ -99,19 +100,19 @@ func TestNestFSBatchCreateReadOnlyMount(t *testing.T) {
 	fsys := mustNestFS(t, dir)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err := BatchCreate(fsys, types.BatchFile{Name: "data.zip.d/in.txt", Data: []byte("rewritten")})
+	err := ops.BatchCreate(fsys, types.BatchFile{Name: "data.zip.d/in.txt", Data: []byte("rewritten")})
 	if !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("BatchCreate(data.zip.d/in.txt) = %v, want fs.ErrPermission", err)
 	}
 	assertFileContent(t, fsys, "data.zip.d/in.txt", "inside")
 
-	ufsTesting.Must(t, BatchCreate(fsys, types.BatchFile{Name: "added.txt", Data: []byte("added")}))
+	ufsTesting.Must(t, ops.BatchCreate(fsys, types.BatchFile{Name: "added.txt", Data: []byte("added")}))
 	assertFileContent(t, fsys, "added.txt", "added")
 
 	// The archive itself is a file of the host, so a batch may replace it. The
 	// content directory the nest mounted for it must then say what the new
 	// archive holds, not what the old one did.
-	ufsTesting.Must(t, BatchCreate(fsys, types.BatchFile{Name: "data.zip", Data: makeTestZip(t, "again")}))
+	ufsTesting.Must(t, ops.BatchCreate(fsys, types.BatchFile{Name: "data.zip", Data: makeTestZip(t, "again")}))
 	assertFileContent(t, fsys, "data.zip.d/in.txt", "again")
 }
 
@@ -128,11 +129,11 @@ func TestNestFSBatchCreateNestNames(t *testing.T) {
 	writeTestFile(t, fsys, "top.txt", []byte("top"))
 
 	for _, name := range []string{"m", "top.txt/under", "m/../out", "m/./here"} {
-		if err := BatchCreate(fsys, types.BatchFile{Name: name, Data: []byte("x")}); err == nil {
+		if err := ops.BatchCreate(fsys, types.BatchFile{Name: name, Data: []byte("x")}); err == nil {
 			t.Errorf("BatchCreate(%q) = nil, want an error", name)
 		}
 	}
-	ufsTesting.Must(t, BatchCreate(fsys, types.BatchFile{Name: "m/one/two.txt", Data: []byte("deep")}))
+	ufsTesting.Must(t, ops.BatchCreate(fsys, types.BatchFile{Name: "m/one/two.txt", Data: []byte("deep")}))
 	assertFileContent(t, fsys, "m/one/two.txt", "deep")
 	assertFileContent(t, fsys, "top.txt", "top")
 	assertNotExist(t, fsys, "out")
@@ -147,7 +148,7 @@ func TestNestFSBatchCreateRefusedBeforeWriting(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err = BatchCreate(fsys,
+	err = ops.BatchCreate(fsys,
 		types.BatchFile{Name: "one.txt", Data: []byte("one")},
 		types.BatchFile{Name: "m", Data: []byte("a mount point")},
 	)
@@ -160,7 +161,7 @@ func TestNestFSBatchCreateRefusedBeforeWriting(t *testing.T) {
 	}
 	assertFileContent(t, fsys, "one.txt", "one")
 
-	dup := BatchCreate(fsys,
+	dup := ops.BatchCreate(fsys,
 		types.BatchFile{Name: "twice.txt", Data: []byte("first")},
 		types.BatchFile{Name: "twice.txt", Data: []byte("second")},
 	)
@@ -171,7 +172,7 @@ func TestNestFSBatchCreateRefusedBeforeWriting(t *testing.T) {
 	closed, err := New(t.Context(), "memory://")
 	ufsTesting.Must(t, err)
 	ufsTesting.Must(t, closed.Close())
-	if err := BatchCreate(closed, types.BatchFile{Name: "gone.txt", Data: []byte("x")}); !errors.Is(err, fs.ErrClosed) {
+	if err := ops.BatchCreate(closed, types.BatchFile{Name: "gone.txt", Data: []byte("x")}); !errors.Is(err, fs.ErrClosed) {
 		t.Errorf("BatchCreate of a closed nest = %v, want fs.ErrClosed", err)
 	}
 }
@@ -189,7 +190,7 @@ func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	ufsTesting.Must(t, BatchCreate(fsys,
+	ufsTesting.Must(t, ops.BatchCreate(fsys,
 		types.BatchFile{Name: "base.txt", Data: []byte("base")},
 		types.BatchFile{Name: "loc/mode.txt", Data: []byte("mode"), Perm: 0o600},
 		types.BatchFile{Name: "loc/deep/nest/b.txt", Data: []byte("deep")},
@@ -228,7 +229,7 @@ func TestNestFSBatchCreateNoRollbackAcrossMounts(t *testing.T) {
 	fsys := mustNestFS(t, dir)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err := BatchCreate(fsys,
+	err := ops.BatchCreate(fsys,
 		types.BatchFile{Name: "host/early.txt", Data: []byte("early")},
 		types.BatchFile{Name: "data.zip.d/in.txt", Data: []byte("cannot write")},
 		types.BatchFile{Name: "host/late.txt", Data: []byte("late")},
@@ -256,7 +257,7 @@ func TestNestFSBatchCreateOneCallPerFileSystem(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err = BatchCreate(fsys,
+	err = ops.BatchCreate(fsys,
 		types.BatchFile{Name: "first.txt", Data: []byte("first")},
 		types.BatchFile{Name: "loc/deep/a.txt", Data: []byte("a")},
 		types.BatchFile{Name: "second.txt", Data: []byte("second")},
@@ -323,7 +324,7 @@ func TestNestFSBatchCreateAsksForTheSameModeAsTheFallback(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, outer))
 
-	ufsTesting.Must(t, BatchCreate(outer,
+	ufsTesting.Must(t, ops.BatchCreate(outer,
 		types.BatchFile{Name: "m/plain.txt", Data: []byte("plain")},
 		types.BatchFile{Name: "m/mode.txt", Data: []byte("mode"), Perm: 0o644},
 		types.BatchFile{Name: "m/bits.txt", Data: []byte("bits"), Perm: fs.ModeSetuid | 0o600},
@@ -448,7 +449,7 @@ func TestNestFSBatchCreateStoppedPartWayThroughAMountWrite(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	err = BatchCreate(fsys,
+	err = ops.BatchCreate(fsys,
 		types.BatchFile{Name: "base.txt", Data: []byte("base")},
 		types.BatchFile{Name: "loc/deep/a.txt", Data: []byte(stoppedContent)},
 		types.BatchFile{Name: "loc/deep/b.txt", Data: []byte("b")},

@@ -306,9 +306,8 @@ Names are checked with `types.ValidateBatchFiles` first, so a bad or repeated
 name writes nothing, and a write failure is an `*fs.PathError` for
 `OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because
 whether it can write at all depends only on which optional interfaces the file
-system implements; `ufs.BatchCreate` is the same call for a caller holding a
-`WriteFS`. nestFS implements it: it asks each file system holding part of a
-batch once for that whole part, in the order of the first name it holds.
+system implements. nestFS implements it: it asks each file system holding part
+of a batch once for that whole part, in the order of the first name it holds.
 `BatchCreate` in `drivers/testing` covers the interface for `WriteFS` drivers.
 
 ### Concurrency

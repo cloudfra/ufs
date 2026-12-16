@@ -23,6 +23,7 @@ import (
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
+	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
@@ -39,7 +40,7 @@ func TestNestFSBatchCreatePermOnUnix(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
 
-	ufsTesting.Must(t, BatchCreate(fsys,
+	ufsTesting.Must(t, ops.BatchCreate(fsys,
 		types.BatchFile{Name: "loc/mode.txt", Data: []byte("mode"), Perm: 0o600},
 		types.BatchFile{Name: "loc/plain.txt", Data: []byte("plain")},
 	))
@@ -64,7 +65,7 @@ func TestNestFSBatchCreatePermThroughNestedNestOnUnix(t *testing.T) {
 	ufsTesting.Must(t, err)
 	t.Cleanup(ufsTesting.ValidateClose(t, outer))
 
-	ufsTesting.Must(t, BatchCreate(outer,
+	ufsTesting.Must(t, ops.BatchCreate(outer,
 		types.BatchFile{Name: "m/mode.txt", Data: []byte("mode"), Perm: 0o640},
 		types.BatchFile{Name: "m/plain.txt", Data: []byte("plain")},
 	))

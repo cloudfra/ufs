@@ -201,7 +201,7 @@ Add `-backend auto|fuse|projfs|cloudfiles` (default `auto`), passed through
     `CfConvertToPlaceholder` with `MARK_IN_SYNC` and the new ID.
   - File: open it sharing read only. On a sharing violation it is still being
     written; drop it and wait for the next close. Otherwise record its USN,
-    write it to the backing file system (`ufs.BatchCreate`, a whole file in
+    write it to the backing file system (`ops.BatchCreate`, a whole file in
     one call where the backend offers it, best effort otherwise), then
     `CfSetInSyncState(IN_SYNC)` with that USN. If
     the USN no longer matches, the file changed during the upload: re-queue it.

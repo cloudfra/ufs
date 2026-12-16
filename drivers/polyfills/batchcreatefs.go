@@ -33,10 +33,11 @@ import (
 //
 // fsys's own [types.BatchCreateFS] implementation is used when it has one,
 // because that is the whole-batch path the file system offers and it may be the
-// cheaper one. Neither path is all or none: an error partway through a batch
-// leaves the files before it written, whether the file system wrote the batch
-// itself or the emulation wrote it a file at a time. A file system that
-// implements neither of the write interfaces gets an unimplemented error.
+// cheaper one. The call is best effort and may partially succeed: an error
+// partway through a batch leaves the files before it written, whether the file
+// system wrote the batch itself or the emulation wrote it a file at a time. A
+// file system that implements neither of the write interfaces gets an
+// unimplemented error.
 //
 // [types.BatchFile.Perm] is applied wherever the file system can take a mode: as
 // the file is opened or created, and afterwards with [types.ChmodFS] when the

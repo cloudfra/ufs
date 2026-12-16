@@ -24,16 +24,16 @@ import (
 // when it has one, which writes the whole batch as one operation, and otherwise
 // every name is checked and the files are then written one at a time. A file
 // that names no Perm asks for 0o600, and a file system that cannot take a mode
-// keeps whatever mode its own write gave the file. Neither path is a
-// transaction, so an error leaves behind whatever the writes so far committed,
-// and a file system that routes names may write them in groups of its own, so
-// which files a failed batch left written is not something a caller can
-// predict from the list.
+// keeps whatever mode its own write gave the file. BatchCreate is best effort
+// and may partially succeed: an error leaves behind whatever the writes so far
+// committed, and a file system that routes names may write them in groups of
+// its own, so which files a failed batch left written is not something a
+// caller can predict from the list.
 //
-// The fallback is not a transaction: an error can leave the files before it
-// written. Writing a single file costs one operation on a file system that
-// implements [types.BatchCreateFS], such as a single transaction, instead of one
-// each for the parent directory, the create and the close.
+// Implementing [types.BatchCreateFS] is an optimization used where it is
+// available: a file of the batch costs one operation on such a file system,
+// such as one database transaction, instead of one each for the parent
+// directory, the create and the close.
 func BatchCreate(fsys types.WriteFS, files ...types.BatchFile) error {
 	return ops.BatchCreate(fsys, files...)
 }

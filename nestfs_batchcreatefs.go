@@ -43,9 +43,9 @@ type batchGroup struct {
 // asked once for the whole part, in the order of the first name it holds, so
 // a name later in the batch that belongs to an already-written file system
 // lands before a name earlier in the batch that belongs to a later one. What
-// an earlier file system wrote stays written when a later one refuses: no
-// all-or-none promise is possible across mounts, and a failure leaves the
-// same state the [BatchCreate] fallback would.
+// an earlier file system wrote stays written when a later one refuses: a batch
+// is best effort across mounts, and a failure leaves the same state the
+// [BatchCreate] fallback would.
 //
 // A part is written through the owner nest's own base file system rather
 // than through the nest: polyfills.BatchCreate hands a batch to any

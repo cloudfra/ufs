@@ -31,8 +31,9 @@ import (
 // which optional interfaces it implements, so one that has neither [types.OpenFileFS]
 // nor [types.CreateFileFS] gets an unimplemented error. A file that names no
 // [types.BatchFile.Perm] asks for 0o600, and a file system that cannot take a
-// mode keeps the mode its own write gave. The fallback is not a transaction: an
-// error leaves behind whatever the writes so far committed.
+// mode keeps the mode its own write gave. BatchCreate is best effort and may
+// partially succeed: an error leaves behind whatever the writes so far
+// committed.
 func BatchCreate(fsys fs.FS, files ...types.BatchFile) error {
 	return polyfills.BatchCreate(fsys, files)
 }

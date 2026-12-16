@@ -215,8 +215,8 @@ func TestNestFSBatchCreatePerMountWrite(t *testing.T) {
 
 // TestNestFSBatchCreateNoRollbackAcrossMounts checks what a nest does not do.
 // A nest asks each file system holding part of a batch for that whole part,
-// in the order of the first name it holds, and a failed batch is not
-// transactional across those parts: the base is asked first and takes
+// in the order of the first name it holds, and a batch is best effort across
+// those parts: the base is asked first and takes
 // host/early.txt and host/late.txt together, so late.txt — a name after the
 // one that fails below the read-only mount — is already written when the
 // failure is reported. What a failed batch leaves on disk is not something a

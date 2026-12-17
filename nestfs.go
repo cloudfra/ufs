@@ -306,10 +306,11 @@ type nestFS struct {
 	// every operation that would work through fsys. Close claims it once, so
 	// closing twice is not an error and only the first call lets go of the base
 	// file system and the mounts. It stays atomic rather than a plain field
-	// guarded by mu because [nestFS.closeOnRelease] and [nestFS.Rename] read
-	// the flag of nests they take no lifetime lock for at that moment:
-	// closeOnRelease answers for a mount from inside its parent's mount map,
-	// and Rename reads both nests' flags before ordering their locks.
+	// guarded by mu because [nestFS.closeOnRelease], [nestFS.Rename] and
+	// [nestFS.CopyFile] read the flag of nests they take no lifetime lock for
+	// at that moment: closeOnRelease answers for a mount from inside its
+	// parent's mount map, and Rename and CopyFile read both nests' flags before
+	// ordering their locks.
 	closed atomic.Bool
 
 	// mu is the lifetime guard that makes the closed check and the use of
@@ -326,7 +327,8 @@ type nestFS struct {
 	mu sync.RWMutex
 
 	// seq numbers this nest uniquely so that the two lifetime read locks one
-	// Rename takes are always acquired in the same order; see [nestFS.Rename].
+	// Rename or CopyFile takes are always acquired in the same order; see
+	// [nestFS.Rename].
 	seq uint64
 
 	// autoMounted is set on the content directory of an archive that nestFS
@@ -526,6 +528,36 @@ func (fsys *nestFS) getFSAndSubpath(name string) (*nestFS, string, error) {
 	}
 
 	return targetFS, targetName, nil
+}
+
+// pathLevel is a nestFS that a path passes through and the path within it.
+type pathLevel struct {
+	fsys *nestFS
+	name string
+}
+
+// pathLevels returns each nestFS that name passes through, from fsys to the one
+// whose file system holds name. Unlike getFSAndSubpath it also descends into a
+// nestFS mounted as a file system (as [FSBuilder.MountFS] allows), so the file
+// system of the last level is not a nestFS and has no mounts or archive
+// directories of its own.
+func (fsys *nestFS) pathLevels(name string) ([]pathLevel, error) {
+	levels := []pathLevel{{fsys, name}}
+	for current := fsys; ; {
+		next, subName, err := current.getFSAndSubpath(name)
+		if err != nil {
+			return nil, err
+		}
+		if next != current {
+			levels = append(levels, pathLevel{next, subName})
+		}
+		inner, ok := next.fsys.(*nestFS)
+		if !ok {
+			return levels, nil
+		}
+		levels = append(levels, pathLevel{inner, subName})
+		current, name = inner, subName
+	}
 }
 
 // rewritePathError rewrites the path of an error that a file system mounted

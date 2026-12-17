@@ -321,25 +321,6 @@ func InvalidPathsForReadFS(t *testing.T, _ Args, createFS func(*testing.T) types
 	}
 }
 
-func assertDirFileTreeUnchanged(t *testing.T, fsys types.ReadFS) {
-	t.Helper()
-	for _, name := range []string{pathutil.CwdPath, "dir", "dir/sub"} {
-		if info, err := fsys.Stat(name); err != nil || !info.IsDir() {
-			t.Errorf("Stat(%q) = (%v, %v), want a directory", name, info, err)
-		}
-	}
-	if got, err := fsys.ReadFile("dir/file"); err != nil || string(got) != "content" {
-		t.Errorf("ReadFile(dir/file) = (%q, %v), want (%q, nil)", got, err, "content")
-	}
-	// Nothing may exist under the regular file. localFS reports ENOTDIR here
-	// rather than fs.ErrNotExist, so only the absence of an entry is checked.
-	for _, name := range []string{"dir/file/x", "dir/file/x/y"} {
-		if info, err := fsys.Stat(name); err == nil {
-			t.Errorf("Stat(%q) = (%v, nil), want an error", name, info)
-		}
-	}
-}
-
 // OpenWithNew verifies that [ufs.New] opens uri, which checks that the driver
 // for uri is registered, and that each file in want holds exactly its
 // content. Drivers outside the ufs package register on import, so call it from

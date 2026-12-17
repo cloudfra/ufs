@@ -39,30 +39,22 @@ const dirFileConflictPerm = fs.FileMode(0o755)
 // A read-only open of an existing file is not in question: it places nothing.
 const dirFileConflictFlag = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 
-// dirFileConflictNames are the names a conflicting call is made for, each one
-// spelled against the tree newDirFileConflictFS builds: the root, a directory,
-// the regular file under it, two names under that file, and two names whose
-// parent and grandparent are missing.
-var dirFileConflictNames = []string{
-	pathutil.CwdPath,
-	"dir/sub",
-	"dir/file",
-	"dir/file/x",
-	"dir/file/x/y",
-	"missing/x",
-	"missing/x/y",
-}
-
-// dirFileConflictCases names each spelling of dirFileConflictNames, which is how
-// the answer tables below and the suite's subtests refer to the same name.
-var dirFileConflictCases = map[string]string{
-	pathutil.CwdPath: "on_root",
-	"dir/sub":        "on_dir",
-	"dir/file":       "on_file",
-	"dir/file/x":     "under_file",
-	"dir/file/x/y":   "deep_under_file",
-	"missing/x":      "missing_parent",
-	"missing/x/y":    "missing_grandparent",
+// dirFileConflictCases are the names a conflicting call is made for, spelled
+// against the tree newDirFileConflictFS builds, and the case each one is judged
+// as: the root, a directory, the regular file under it, two names under that
+// file, and two names whose parent and grandparent are missing. The answer
+// tables below key their rows by the case name, so one name is one row.
+var dirFileConflictCases = []struct {
+	name string
+	id   string
+}{
+	{pathutil.CwdPath, "on_root"},
+	{"dir/sub", "on_dir"},
+	{"dir/file", "on_file"},
+	{"dir/file/x", "under_file"},
+	{"dir/file/x/y", "deep_under_file"},
+	{"missing/x", "missing_parent"},
+	{"missing/x/y", "missing_grandparent"},
 }
 
 // dirFileConflictOutcome is what a call made for one of the suite's names has to
@@ -179,13 +171,16 @@ var dirFileConflictAnswers = map[bool]map[string]map[string]dirFileConflictAnswe
 			"missing_grandparent": {outcome: mayRefuseOrPlaceFile, path: "missing/x/y", err: fs.ErrNotExist},
 		},
 		"mkdir": {
-			"on_root":             {outcome: mustLeaveTree},
-			"on_dir":              {outcome: mustLeaveTree},
-			"on_file":             {outcome: mustRefuse, path: "dir/file", err: fs.ErrExist},
-			"under_file":          {outcome: mustRefuse, path: "dir/file/x", err: fs.ErrExist},
-			"deep_under_file":     {outcome: mustRefuse, path: "dir/file/x/y", err: fs.ErrExist},
-			"missing_parent":      {outcome: mayRefuseOrPlaceFile, path: "missing/x", err: fs.ErrNotExist},
-			"missing_grandparent": {outcome: mayRefuseOrPlaceFile, path: "missing/x/y", err: fs.ErrNotExist},
+			"on_root":         {outcome: mustLeaveTree},
+			"on_dir":          {outcome: mustLeaveTree},
+			"on_file":         {outcome: mustRefuse, path: "dir/file", err: fs.ErrExist},
+			"under_file":      {outcome: mustRefuse, path: "dir/file/x", err: fs.ErrExist},
+			"deep_under_file": {outcome: mustRefuse, path: "dir/file/x/y", err: fs.ErrExist},
+			// Asked for a refusal, unlike the same names under create:
+			// [types.MkdirFS] promises a missing parent is an error and not a
+			// level to create, so there is no answer left for a driver.
+			"missing_parent":      {outcome: mustRefuse, path: "missing/x", err: fs.ErrNotExist},
+			"missing_grandparent": {outcome: mustRefuse, path: "missing/x/y", err: fs.ErrNotExist},
 		},
 		"emulated_mkdir": {
 			"on_root":             {outcome: mustLeaveTree},
@@ -193,8 +188,8 @@ var dirFileConflictAnswers = map[bool]map[string]map[string]dirFileConflictAnswe
 			"on_file":             {outcome: mustRefuse, path: "dir/file", err: fs.ErrExist},
 			"under_file":          {outcome: mustRefuse, path: "dir/file/x", err: fs.ErrExist},
 			"deep_under_file":     {outcome: mustRefuse, path: "dir/file/x/y", err: fs.ErrExist},
-			"missing_parent":      {outcome: mayRefuseOrPlaceFile, path: "missing/x", err: fs.ErrNotExist},
-			"missing_grandparent": {outcome: mayRefuseOrPlaceFile, path: "missing/x/y", err: fs.ErrNotExist},
+			"missing_parent":      {outcome: mustRefuse, path: "missing/x", err: fs.ErrNotExist},
+			"missing_grandparent": {outcome: mustRefuse, path: "missing/x/y", err: fs.ErrNotExist},
 		},
 		"mkdir_all": {
 			"on_root":             {outcome: mustLeaveTree},
@@ -473,15 +468,18 @@ func newDirFileConflictFS(t *testing.T, createFS func(*testing.T) types.WriteFS)
 	return fsys
 }
 
-// DirFileConflicts verifies that a file system answers every call that would
-// place a node at a name the way the local file system answers it: the call list,
-// the outcome of each call, the name a refusal reports and the sentinel it wraps
-// are all settled here, in dirFileConflictAnswers, and no file system is asked to
-// pin its own answers. The two modes of [Args] decide which table applies: a file
-// system with real directories is held to what a local file system on a real file
-// system answers, and a file system whose directories are a list of names
-// ([Args.Bucket]) is held to the shared check in drivers/polyfills, because that
-// is the half of its answer that is not its own.
+// DirFileConflicts verifies that a file system answers every Create, OpenFile,
+// Mkdir and MkdirAll call that would place a node at a name the way the local
+// file system answers it: the call list, the outcome of each call, the name a
+// refusal reports and the sentinel it wraps are all settled here, in
+// dirFileConflictAnswers, and no file system is asked to pin its own answers. The
+// two modes of [Args] decide which table applies: a file system with real
+// directories is held to what a local file system on a real file system answers,
+// and a file system whose directories are a list of names ([Args.Bucket]) is held
+// to the shared check in drivers/polyfills, because that is the half of its
+// answer that is not its own. WriteFile and CopyFile place a node at a name as
+// well, each through its own method rather than through these four, and are not
+// asked here.
 //
 // A refusal is asked to be an [*fs.PathError] that names an operation and the name
 // the row settles on. Which operation a refusal names is not asked: the local file
@@ -507,11 +505,17 @@ func DirFileConflicts(t *testing.T, args Args, createFS func(*testing.T) types.W
 					}
 				}
 
-				for _, name := range dirFileConflictNames {
-					caseName := dirFileConflictCases[name]
+				for _, testCase := range dirFileConflictCases {
+					name, caseID := testCase.name, testCase.id
 
-					t.Run(caseName, func(t *testing.T) {
-						answer := answers[leg.id][caseName]
+					t.Run(caseID, func(t *testing.T) {
+						// A missing row is a hole in this file, not an answer: the
+						// zero dirFileConflictAnswer would read as a demand that the
+						// call be refused, so the suite says which row is absent.
+						answer, ok := answers[leg.id][caseID]
+						if !ok {
+							t.Fatalf("dirFileConflictAnswers has no row for %s/%s", leg.id, caseID)
+						}
 						fsys := newDirFileConflictFS(t, createFS)
 						file, err := leg.call(fsys, name)
 						if file != nil {
@@ -538,7 +542,7 @@ func DirFileConflicts(t *testing.T, args Args, createFS func(*testing.T) types.W
 							} else {
 								assertDirFileConflictRefusal(t, leg.id, name, err, answer)
 							}
-							assertDirFileConflictTree(t, fsys, args.Bucket)
+							assertDirFileConflictTree(t, fsys)
 						case mustCreateFile:
 							if err != nil {
 								t.Errorf("%s(%q) = %v, want it to place a file", leg.id, name, err)
@@ -556,7 +560,7 @@ func DirFileConflicts(t *testing.T, args Args, createFS func(*testing.T) types.W
 								t.Errorf("%s(%q) = %v, want a no-op", leg.id, name, err)
 								assertDirFileConflictRefusal(t, leg.id, name, err, answer)
 							}
-							assertDirFileConflictTree(t, fsys, args.Bucket)
+							assertDirFileConflictTree(t, fsys)
 						case mustSucceed:
 							if err != nil {
 								t.Errorf("%s(%q) = %v, want it to create the missing directories", leg.id, name, err)
@@ -565,7 +569,7 @@ func DirFileConflicts(t *testing.T, args Args, createFS func(*testing.T) types.W
 						case mayRefuseOrPlaceFile:
 							if err != nil {
 								assertDirFileConflictRefusal(t, leg.id, name, err, answer)
-								assertDirFileConflictTree(t, fsys, args.Bucket)
+								assertDirFileConflictTree(t, fsys)
 								return
 							}
 							assertDirFileConflictNode(t, fsys, name, false, args.Bucket)
@@ -573,7 +577,7 @@ func DirFileConflicts(t *testing.T, args Args, createFS func(*testing.T) types.W
 							if err != nil {
 								assertDirFileConflictRefusal(t, leg.id, name, err, answer)
 							}
-							assertDirFileConflictTree(t, fsys, args.Bucket)
+							assertDirFileConflictTree(t, fsys)
 						}
 					})
 				}
@@ -635,7 +639,9 @@ func dirFileConflictOnPath(name, reported string) bool {
 
 // assertDirFileConflictNode checks that a call that was allowed to go through left
 // a node of the right kind at the name it was given, and, for a file system with
-// real directories, left the rest of the seeded tree alone.
+// real directories, left the names under the seeded regular file free. A bucket
+// file system is not asked for that, because a success there may place a name
+// below a file.
 func assertDirFileConflictNode(t *testing.T, fsys types.WriteFS, name string, isDir, bucket bool) {
 	t.Helper()
 	info, err := fsys.Stat(name)
@@ -651,17 +657,32 @@ func assertDirFileConflictNode(t *testing.T, fsys types.WriteFS, name string, is
 }
 
 // assertDirFileConflictTree checks that a call that was refused left the seeded
-// tree exactly as it was.
-func assertDirFileConflictTree(t *testing.T, fsys types.WriteFS, bucket bool) {
+// tree exactly as it was, in either mode: a refusal places nothing, so the seed
+// has to stand and the names below its regular file have to stay free.
+func assertDirFileConflictTree(t *testing.T, fsys types.WriteFS) {
 	t.Helper()
-	assertDirFileTreeUnchanged(t, fsys)
-	if !bucket {
-		assertBlockedNames(t, fsys)
+	assertDirFileSeed(t, fsys)
+	assertBlockedNames(t, fsys)
+}
+
+// assertDirFileSeed checks that the directories the suite builds and the file it
+// seeds are still there and hold what they were given.
+func assertDirFileSeed(t *testing.T, fsys types.WriteFS) {
+	t.Helper()
+	for _, name := range []string{pathutil.CwdPath, "dir", "dir/sub"} {
+		if info, err := fsys.Stat(name); err != nil || !info.IsDir() {
+			t.Errorf("Stat(%q) = (%v, %v), want a directory", name, info, err)
+		}
+	}
+	if got, err := fsys.ReadFile("dir/file"); err != nil || string(got) != "content" {
+		t.Errorf("ReadFile(dir/file) = (%q, %v), want (%q, nil)", got, err, "content")
 	}
 }
 
 // assertBlockedNames checks that nothing stands under the regular file the suite
-// seeds, which is what a call that was refused must not have placed.
+// seeds, which is what a call that was refused must not have placed. localFS
+// reports ENOTDIR for those names rather than fs.ErrNotExist, so only the absence
+// of an entry is checked.
 func assertBlockedNames(t *testing.T, fsys types.WriteFS) {
 	t.Helper()
 	for _, blocked := range []string{"dir/file/x", "dir/file/x/y"} {

@@ -280,8 +280,12 @@ Reads go through a `guardFile` that embeds the inner `types.File`, counts the by
 over, and fails the first read whose chunk the content policy matches, with `ErrProtected`. A chunk
 boundary cannot hide a match: the scan carries the previous chunk's `len(marker)-1` trailing bytes for
 the marker check and its unterminated trailing line for the PEM check, since a PEM label's length is
-unbounded. `types.File` also carries `io.ReadAt` and `io.Seeker` (`drivers/types/file.go:38`), so a
-`Seek` must not move the position the scan counts.
+unbounded. `types.File` was split by #840 into single-method handle interfaces — `ReadFile`,
+`SeekFile`, `ReadAtFile`, `WriteFile`, `WriteStringFile` (`drivers/types/file.go:31`) — and a handle
+may answer more, `WriteAtFile` (`drivers/types/writeatfile.go:26`) and `TruncateFile`
+(`drivers/types/truncatefile.go:22`), so the guard wraps every method that hands bytes to the caller:
+`ReadFile` and `ReadAtFile` (`drivers/types/readatfile.go:27`) both feed the scan, and a `Seek`
+(`drivers/types/seekfile.go:27`) moves the position the sequential count stands at.
 
 Two consequences follow. A content-detected file opens, because `Open` cannot know what a file holds;
 the first read that reaches the material fails, and `ReadFile` fails whole. And `Stat`, `Lstat` and
@@ -414,8 +418,9 @@ in the directory's date-prefixed form.
 4. `drivers/decorators/restrictfs`: YAML options and registration in `drivers/all/all.go`. This step
    needs the decorator signature to take `types.FS` and `uri.Params` rather than `types.WriteFS` and
    `any` (`register.go:51`), and it needs mount entries that can hold a decorated non-nest
-   (`nestfs.go:79`); both are what the URI-parameter registrar spec (#696) plans, so phase 4 waits on
-   that decision rather than inventing its own.
+   (`nestfs.go:79`); both are what the URI-parameter registrar spec, merged as #696, plans
+   (`docs/superpowers/specs/2026-11-20-ufs-uri-parameter-registrar-design.md:207`), so phase 4 waits
+   on that implementation rather than inventing its own.
 
 ## Testing
 

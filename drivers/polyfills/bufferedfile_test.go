@@ -19,6 +19,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -184,14 +185,49 @@ func (f *testReadWriteFile) Close() error { return nil }
 
 func TestToBufferedFileReadOnly(t *testing.T) {
 	t.Run("fast_path_when_already_satisfies_File", func(t *testing.T) {
-		base := &fakeHandle{store: newStore(), name: "t.txt"}
+		st := newStore()
+		st.seedFile("t.txt", "content")
+		base := &fakeHandle{store: st, name: "t.txt", writable: true}
 		got, err := ToBufferedFile(base, true, BufferMemory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != base {
-			t.Error("expected same value; file already satisfies types.File so no wrapper should be created")
+		if got == base {
+			t.Error("expected a read-only view; the handle underneath can write")
 		}
+		if _, err := got.Write([]byte("changed")); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("Write() = %v, want fs.ErrInvalid", err)
+		}
+		if _, err := got.WriteString("changed"); !errors.Is(err, fs.ErrInvalid) {
+			t.Errorf("WriteString() = %v, want fs.ErrInvalid", err)
+		}
+		if string(st.files["t.txt"]) != "content" {
+			t.Errorf("file holds %q after the refused writes, want %q", st.files["t.txt"], "content")
+		}
+		content, err := io.ReadAll(got)
+		if err != nil || string(content) != "content" {
+			t.Errorf("ReadAll() = (%q, %v), want the content of the handle", content, err)
+		}
+		ufsTesting.Must(t, got.Close())
+	})
+
+	t.Run("fast_path_keeps_an_os_handle", func(t *testing.T) {
+		name := filepath.Join(t.TempDir(), "t.txt")
+		if err := osutil.WriteFile(name, []byte("content")); err != nil {
+			t.Fatal(err)
+		}
+		osFile, err := osutil.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ToBufferedFile(osFile, true, BufferMemory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != types.File(osFile) {
+			t.Errorf("ToBufferedFile() = %T, want the *os.File it was given", got)
+		}
+		ufsTesting.Must(t, got.Close())
 	})
 
 	t.Run("read_through_buffer", func(t *testing.T) {
@@ -476,14 +512,12 @@ func TestToBufferedFileWritable(t *testing.T) {
 func TestToBufferedFile(t *testing.T) {
 	t.Run("fast_path_when_already_satisfies_File", func(t *testing.T) {
 		base := &fakeHandle{store: newStore(), name: "t.txt"}
-		for _, readOnly := range []bool{true, false} {
-			got, err := ToBufferedFile(base, readOnly, BufferMemory)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != base {
-				t.Errorf("readOnly=%t: expected same value; file already satisfies types.File", readOnly)
-			}
+		got, err := ToBufferedFile(base, false, BufferMemory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != base {
+			t.Error("expected same value; file already satisfies types.File so no wrapper should be created")
 		}
 	})
 

@@ -40,7 +40,8 @@ const (
 
 // ToBufferedFile adapts f to [types.File], buffering content when that is the
 // only way to get a working Seek and ReadAt. A file that already is a
-// [types.File] is returned as is.
+// [types.File] is returned as is, except a read-only one, which goes through
+// [ToReadOnlyFile] so that it cannot write.
 //
 // When Seek or ReadAt is absent from a file that is open only for reading, the
 // file content is buffered so that both operations work correctly at any
@@ -54,12 +55,19 @@ const (
 // writes. A missing Seek or ReadAt on such a file reports [fs.ErrInvalid]
 // instead. See https://github.com/cloudfra/ufs/issues/451.
 //
-// When readOnly is true, Write and WriteString always report [fs.ErrInvalid].
-// Unlike [ToFile], which guesses an adaptation from the interfaces f happens to
+// When readOnly is true, Write and WriteString always report [fs.ErrInvalid],
+// whether the file was adapted here or already was a [types.File]. Unlike
+// [ToFile], which guesses an adaptation from the interfaces f happens to
 // implement, this one needs the caller's read or write intent to decide whether
 // buffering is allowed, so it is a separate entry point.
 func ToBufferedFile(f fs.File, readOnly bool, mode BufferMode) (types.File, error) {
 	if cFile, ok := f.(types.File); ok {
+		// The handle of a backend such as memFS can write even though the file
+		// was opened for reading, so a read-only caller cannot have it back
+		// unchanged.
+		if readOnly {
+			return ToReadOnlyFile(cFile), nil
+		}
 		return cFile, nil
 	}
 

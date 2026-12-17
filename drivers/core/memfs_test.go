@@ -1088,7 +1088,8 @@ func newDirFileConflictFS(t *testing.T, createFS func(testing.TB) types.WriteFS)
 }
 
 // TestMemFSDirFileConflictErrors checks the exact errors memFS returns for
-// the conflicts covered by TestFSDirFileConflicts.
+// the conflicts the shared driver suite covers, in drivers/testing's
+// DirFileConflicts.
 func TestMemFSDirFileConflictErrors(t *testing.T) {
 	for _, tc := range dirFileConflictCases {
 		t.Run(tc.name, func(t *testing.T) {

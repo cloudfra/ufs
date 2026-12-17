@@ -295,6 +295,22 @@ is name patterns, and there is no scanner in that package — so it is new work 
 false-positive radius is a policy question, not an implementation detail: `y"a29."` is short enough to
 appear inside ordinary JSON or a README, and the shipped default marker list is open decision 3.
 
+### Concurrency
+
+The wrapper writes no locks of its own, and says so rather than leaving it to the reader. Since #786
+(commit `c15ab1d`) the repo's handle contract is `fs.File`'s: one handle belongs to one goroutine at a
+time, closedness is an atomic flag the file system claims when it closes, and the per-driver handle
+mutexes and close barriers — `keyguardfs`'s included — were removed in that change. So the
+`guardFile`'s scan state, its byte count and carried tail, is per-handle data needing no mutex, and
+the wrapper adds one indirection to reads and no lock. Code that shares one handle across goroutines
+or serves a file system until it stops pays for that once at the boundary, through `syncfs.NewFile`
+(`drivers/wrappers/syncfs/syncfs_file.go:63`) and `syncfs.Lifetime`
+(`drivers/wrappers/syncfs/syncfs_lifetime.go:28`) — the serving-layer guards the package exists for
+(`drivers/wrappers/syncfs/syncfs.go:19`) — and `restrictfs` participates by handing out an ordinary
+single-goroutine handle, not by reinventing what that package already centralizes. The half that must
+be safe for concurrent use is the `Policy`: `Restricted` and `Sensitive` run inside file-system calls
+that arrive from many goroutines, and the interface's doc comment says so.
+
 ## Conformance: the read-consistency suite
 
 The `ReadConsistency` group in `drivers/testing` (`drivers/testing/readfs.go:46`) walks the whole

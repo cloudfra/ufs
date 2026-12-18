@@ -39,7 +39,6 @@
 package yamlfs
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -48,6 +47,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudfra/ufs/drivers/common/buffile"
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
@@ -107,7 +108,9 @@ func (fsys *yamlFS) Open(name string) (fs.File, error) {
 	if entry.info.IsDir() {
 		return &dirFile{path: name, info: entry.info, entries: slices.Clone(entry.entries)}, nil
 	}
-	return &leafFile{info: entry.info, Reader: bytes.NewReader(entry.content)}, nil
+	// The tree never changes once built, so the handle's buffer can share a
+	// leaf's content; the read-only wrap is what keeps that sharing safe.
+	return polyfills.ToReadOnlyFile(buffile.New(name, entry.content, entry.info.Mode(), entry.info.ModTime())), nil
 }
 
 // lookup walks the components of name down the tree from the root.
@@ -124,20 +127,6 @@ func (fsys *yamlFS) lookup(name string) (*node, error) {
 		entry = child
 	}
 	return entry, nil
-}
-
-// leafFile is an open handle on the content of a leaf value.
-type leafFile struct {
-	info fs.FileInfo
-	*bytes.Reader
-}
-
-func (f *leafFile) Stat() (fs.FileInfo, error) {
-	return f.info, nil
-}
-
-func (f *leafFile) Close() error {
-	return nil
 }
 
 // dirFile is an open handle on a directory. It keeps its own copy of the

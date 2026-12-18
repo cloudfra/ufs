@@ -137,7 +137,7 @@ thing like size and no Sys() result".
 | `Remove`, `RemoveAll`                                                                         | refused — a caller that cannot read a key is not free to delete it                                                                                                                                                                                                                                                                    |
 | `Rename`, `CopyFile`                                                                          | refused when either endpoint is restricted; checking only the destination is the bug that turns a rename into a copy-out                                                                                                                                                                                                              |
 | `Symlink`, `Link`                                                                             | refused when either endpoint resolves to a restricted entry; a hard link gives restricted bytes a second name, which is the same copy-out a rename to a clean name would be                                                                                                                                                           |
-| `Read` on an open handle                                                                      | forwarded until the content policy matches, then the read fails with `ErrProtected`                                                                                                                                                                                                                                                   |
+| `Read` and `ReadAt` on an open handle                                                         | forwarded until the content policy matches, then the read fails with `ErrProtected`; `ReadAt` takes no cursor, so the scan judges the range that call asks for, §Content                                                                                                                                                              |
 | `Release`, `Close`, `DeviceInfo`, `IsMountedArchiveDir`, `URI`, `String`, `InnerFS`, `IsSame` | forwarded, `String` naming the policy; they end a session, describe the mount, or follow the `types.WrapperFS` contract                                                                                                                                                                                                               |
 
 ### Links
@@ -415,12 +415,19 @@ in the directory's date-prefixed form.
    and `markerSensitive`, `Markers` and `ChunkBytes` in `Options`, and the cost benchmarks.
 3. `Glob`, the iterators and `Watcher` with policy filtering, plus the restricted-view conformance
    suite once the owner rules on §Conformance.
-4. `drivers/decorators/restrictfs`: YAML options and registration in `drivers/all/all.go`. This step
-   needs the decorator signature to take `types.FS` and `uri.Params` rather than `types.WriteFS` and
-   `any` (`register.go:51`), and it needs mount entries that can hold a decorated non-nest
-   (`nestfs.go:79`); both are what the URI-parameter registrar spec, merged as #696, plans
-   (`docs/superpowers/specs/2026-11-20-ufs-uri-parameter-registrar-design.md:207`), so phase 4 waits
-   on that implementation rather than inventing its own.
+4. `drivers/decorators/restrictfs`: YAML options and registration in `drivers/all/all.go`. This
+   step needs the decorator signature to take `uri.Params` — the URI-parameter registrar spec,
+   merged as #696, gives it exactly that, its `CreateFunc` taking
+   `(context.Context, string, uri.Params)`
+   (`docs/superpowers/specs/2026-11-20-ufs-uri-parameter-registrar-design.md:207`) — and to take
+   and return `types.FS` rather than `types.WriteFS` (`register.go:51`), with mount entries that
+   can hold a decorated non-nest (`nestfs.go:79`). #696 settles neither of those two: "The
+   file-system surface does not move. `CreateFunc` keeps the type it has on main (…, returning
+   `types.WriteFS`)"
+   (`docs/superpowers/specs/2026-11-20-ufs-uri-parameter-registrar-design.md:101`), and it does
+   not touch mount entries at all. So the parameter half has a landed plan and the `types.FS`
+   half is still a separate owner decision; phase 4 waits on that decision rather than inventing
+   its own.
 
 ## Testing
 

@@ -401,10 +401,10 @@ is expected to be deleted:
 
 Nothing existing changes in phase 1: `internal/patternutil` already exists, `restrictfs` is a new
 package, the wrapper registers nothing so `drivers/all/all.go` is untouched, and `host` already
-builds its attributes from the `fs.FileInfo` it is given. The spec file itself keeps the name
-`2026-11-16-keyguardfs-design.md` while this review runs, so every review thread stays anchored
-where it is; at merge it is renamed to `2026-11-16-restrictfs-design.md`, the name it chose inside
-in the directory's date-prefixed form.
+builds its attributes from the `fs.FileInfo` it is given. The spec file was added under the name
+`2026-11-16-keyguardfs-design.md` while that review ran, so every review thread stayed anchored
+where it is; the rename to `2026-11-16-restrictfs-design.md` it promised for merge, the name it
+chose inside, in the directory's date-prefixed form, is this change.
 
 1. `restrictfs` over `types.FS`: the name policy through `patternutil.Match`, the link resolution of
    §Links, a refusal per read, write and metadata-setting method, zero-filled metadata with `Sys()`

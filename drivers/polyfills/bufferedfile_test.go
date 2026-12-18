@@ -17,13 +17,13 @@ package polyfills
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"path/filepath"
 	"testing"
 	"testing/iotest"
 
-	"github.com/cloudfra/ufs/drivers/common/buffile"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -251,43 +251,51 @@ func (f *testReaderAtWrongStatFile) Stat() (fs.FileInfo, error) {
 // ---------------------------------------------------------------------------
 
 // wantNoContent checks that the wrapper kept using the underlying file rather
-// than installing a buffer.
+// than installing a buffer or a view.
 func wantNoContent(tb testing.TB, nf *bufferedFile) {
 	tb.Helper()
 	if nf.buf != nil {
 		tb.Errorf("buf = %T, want none", nf.buf)
 	}
-}
-
-// wantStore checks that the wrapper reads through a buffer holding its content
-// in the store named by want.
-func wantStore(tb testing.TB, nf *bufferedFile, store buffile.Store, want string) {
-	tb.Helper()
-	if nf.buf == nil {
-		tb.Fatalf("buf = nil, want %s", want)
-	}
-	if got := nf.buf.Store(); got != store {
-		tb.Errorf("buf store = %v, want %s", got, want)
+	if nf.view != nil {
+		tb.Errorf("view = %T, want none", nf.view)
 	}
 }
 
-// wantMemoryContent checks that the content was copied into the in-memory store.
+// wantMemoryContent checks that the content was copied into the in-memory
+// buffile implementation.
 func wantMemoryContent(tb testing.TB, nf *bufferedFile) {
 	tb.Helper()
-	wantStore(tb, nf, buffile.StoreMemory, "the in-memory store")
+	if nf.buf == nil {
+		tb.Fatal("buf = nil, want the in-memory copy")
+	}
+	if got := fmt.Sprintf("%T", nf.buf); got != "*buffile.memFile" {
+		tb.Errorf("buf = %s, want the in-memory buffile implementation", got)
+	}
 }
 
-// wantDiskContent checks that the content was copied into a temporary file.
+// wantDiskContent checks that the content was copied through the temporary-file
+// buffile implementation.
 func wantDiskContent(tb testing.TB, nf *bufferedFile) {
 	tb.Helper()
-	wantStore(tb, nf, buffile.StoreDisk, "the temporary-file store")
+	if nf.buf == nil {
+		tb.Fatal("buf = nil, want the temporary-file copy")
+	}
+	if got := fmt.Sprintf("%T", nf.buf); got != "*buffile.localFile" {
+		tb.Errorf("buf = %s, want the temporary-file buffile implementation", got)
+	}
 }
 
 // wantSeekViewContent checks that the wrapper reads through the underlying
 // file's ReadAt without copying anything.
 func wantSeekViewContent(tb testing.TB, nf *bufferedFile) {
 	tb.Helper()
-	wantStore(tb, nf, buffile.StoreView, "a view onto the underlying ReadAt")
+	if nf.view == nil {
+		tb.Fatal("view = nil, want a view onto the underlying ReadAt")
+	}
+	if nf.buf != nil {
+		tb.Errorf("buf = %T, want none alongside a view", nf.buf)
+	}
 }
 
 // assertReadAt reads len(want) bytes at off and checks they equal want. A read
@@ -1270,10 +1278,11 @@ func (f *testWritableReaderAtFile) Write(p []byte) (int, error) {
 }
 
 // TestBufferedFileReadAtEndOfContent pins the error ToBufferedFile documents for
-// a ReadAt that ends exactly at the end of the content: io.EOF from a memory
-// copy, from a temporary file and from a view of the file, and a nil error from
-// a read derived through the file's own Seek. io.ReaderAt allows either, so this
-// test is what commits every path to the error its doc names.
+// a ReadAt that ends exactly at the end of the content: nil from a memory copy,
+// from a temporary file and from a view of the file, the choice [os.File.ReadAt]
+// makes, and nil from a read derived through the file's own Seek. io.ReaderAt
+// allows either, so this test is what commits every path to the error its doc
+// names.
 func TestBufferedFileReadAtEndOfContent(t *testing.T) {
 	const content = "hello world"
 	tail := content[len(content)-3:]
@@ -1286,17 +1295,17 @@ func TestBufferedFileReadAtEndOfContent(t *testing.T) {
 	}{
 		{
 			"memory_copy", func() fs.File { return newTestBareFile("t.txt", content) },
-			BufferMemory, io.EOF,
+			BufferMemory, nil,
 		},
 		{
 			"temporary_file", func() fs.File { return newTestBareFile("t.txt", content) },
-			BufferDisk, io.EOF,
+			BufferDisk, nil,
 		},
 		// A ReadAt-only file needs no copy, so its Seek and ReadAt run over a view
-		// of it rather than a store of their own.
+		// of it rather than a buffer of their own.
 		{
 			"view_of_the_file", func() fs.File { return newTestReaderAtFile("t.txt", content) },
-			BufferMemory, io.EOF,
+			BufferMemory, nil,
 		},
 		// A Seek-only file is not copied either: its ReadAt runs through the file's
 		// own Seek, where io.ReadFull reports nil for a buffer it fills exactly.

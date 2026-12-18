@@ -658,9 +658,9 @@ func TestTelemetryURI(t *testing.T) {
 		opts Options
 		want string
 	}{
-		{name: "both", opts: both, want: "[{telemetry: true}]"},
-		{name: "traces", opts: Options{Traces: true}, want: "[{telemetry: {traces: true}}]"},
-		{name: "metrics", opts: Options{Metrics: true}, want: "[{telemetry: {metrics: true}}]"},
+		{name: "both", opts: both, want: "[{\"telemetry\":true}]"},
+		{name: "traces", opts: Options{Traces: true}, want: "[{\"telemetry\":{\"traces\":true}}]"},
+		{name: "metrics", opts: Options{Metrics: true}, want: "[{\"telemetry\":{\"metrics\":true}}]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

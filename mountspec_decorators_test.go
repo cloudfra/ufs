@@ -536,7 +536,7 @@ func TestDecoratorsApplyInListOrder(t *testing.T) {
     - readOnly: true
     - fault:
         latency: 1ms`,
-			want: "[{readOnly: true}, {fault: {latency: 1ms}}]",
+			want: "[{\"readOnly\":true},{\"fault\":{\"latency\":\"1ms\"}}]",
 		},
 		{
 			name: "fault then readOnly",
@@ -545,7 +545,7 @@ func TestDecoratorsApplyInListOrder(t *testing.T) {
     - fault:
         latency: 1ms
     - readOnly: true`,
-			want: "[{fault: {latency: 1ms}}, {readOnly: true}]",
+			want: "[{\"fault\":{\"latency\":\"1ms\"}},{\"readOnly\":true}]",
 		},
 	}
 	for _, tc := range tests {
@@ -580,7 +580,7 @@ func TestDecoratedURIRoundTrip(t *testing.T) {
 			input: `- source: "memory://"
   options:
     - readOnly: true`,
-			wantOptions: "[{readOnly: true}]",
+			wantOptions: "[{\"readOnly\":true}]",
 			readOnly:    []string{"file.txt"},
 		},
 		{
@@ -592,7 +592,7 @@ func TestDecoratedURIRoundTrip(t *testing.T) {
         latencyJitter: 1ms
         log: true
     - readOnly: true`,
-			wantOptions: "[{fault: {latency: 1ms, latencyJitter: 1ms, log: true}}, {readOnly: true}]",
+			wantOptions: "[{\"fault\":{\"latency\":\"1ms\",\"latencyJitter\":\"1ms\",\"log\":true}},{\"readOnly\":true}]",
 			readOnly:    []string{"file.txt"},
 		},
 		{
@@ -608,7 +608,7 @@ func TestDecoratedURIRoundTrip(t *testing.T) {
 		{
 			name:        "fstab read-only root with writable mount",
 			input:       "memory:// . auto ro 0 0\nmemory:// /data auto rw 0 0",
-			wantOptions: "[{readOnly: true}]",
+			wantOptions: "[{\"readOnly\":true}]",
 			readOnly:    []string{"file.txt"},
 			writable:    []string{"data/file.txt"},
 		},

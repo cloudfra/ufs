@@ -118,8 +118,9 @@ wraps the source, the last is the outermost layer.
 
 A decorator's `URI()` must call `uri.AppendOption` on the URI of the FS it
 wraps. That records the decorator in the reserved `ufs.options` query
-parameter (the same list in YAML flow form, e.g.
-`ufs.options=[{readOnly: true}]`), which `New` reads back to re-apply the
+parameter (the same list as a JSON array, e.g.
+`ufs.options=[{"readOnly":true}]`, still read back in the YAML flow form an
+older URI was written in), which `New` reads back to re-apply the
 decorators in order, so the URI round-trips. The parameter name, its records
 and the add/remove helpers live in `drivers/uri` (`uri.OptionsParam`,
 `uri.Option`, `uri.AppendOption`, `uri.RemoveOptions`) rather than in the base

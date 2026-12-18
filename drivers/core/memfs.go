@@ -133,6 +133,41 @@ func (f *memFile) WriteString(s string) (int, error) {
 	return n, err
 }
 
+// WriteAt writes at off without moving the handle's position. Like Write it
+// pushes the new content to the node right away, so that a caller writing at
+// offsets, as the FUSE adapter does, keeps the file system in step.
+func (f *memFile) WriteAt(p []byte, off int64) (int, error) {
+	f.syncMu.Lock()
+	n, err := f.File.WriteAt(p, off)
+	if err == nil {
+		f.syncToFS()
+	}
+	f.syncMu.Unlock()
+	if err != nil {
+		return n, err
+	}
+
+	f.notifyWrite()
+	return n, err
+}
+
+// Truncate sets the handle's content to size and, like Write, pushes the
+// result to the node right away and notifies.
+func (f *memFile) Truncate(size int64) error {
+	f.syncMu.Lock()
+	err := f.File.Truncate(size)
+	if err == nil {
+		f.syncToFS()
+	}
+	f.syncMu.Unlock()
+	if err != nil {
+		return err
+	}
+
+	f.notifyWrite()
+	return nil
+}
+
 // syncToFS stamps modTime and, if the file is backed by a live memFS, pushes
 // a snapshot of content to the corresponding node so that other open handles
 // and future Opens observe the write. f.syncMu must be held.
@@ -239,6 +274,32 @@ func (f *memOpenFile) WriteString(s string) (int, error) {
 		return 0, err
 	}
 	return f.memFile.WriteString(s)
+}
+
+// WriteAt writes at off without moving the position, refused on a handle that
+// was not opened for writing. The append move of checkWrite does not apply:
+// the caller already named the offset.
+func (f *memOpenFile) WriteAt(p []byte, off int64) (int, error) {
+	if f.Closed() {
+		return 0, ufserrors.NewPathError(types.OpWrite, f.Path(), fs.ErrClosed)
+	}
+	if !f.writes {
+		return 0, ufserrors.NewPathError(types.OpWrite, f.Path(), fs.ErrPermission)
+	}
+	return f.memFile.WriteAt(p, off)
+}
+
+// Truncate sets the content size. It is a write, so a handle not opened for
+// writing is refused the way Write is; the append move of checkWrite does not
+// apply, because Truncate takes its own size.
+func (f *memOpenFile) Truncate(size int64) error {
+	if f.Closed() {
+		return ufserrors.NewPathError(types.OpTruncate, f.Path(), fs.ErrClosed)
+	}
+	if !f.writes {
+		return ufserrors.NewPathError(types.OpTruncate, f.Path(), fs.ErrPermission)
+	}
+	return f.memFile.Truncate(size)
 }
 
 // Close marks the handle closed so its later reads and writes are refused, and

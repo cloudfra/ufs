@@ -214,20 +214,30 @@ func TestNewFromFile(t *testing.T) {
 // streamOnlyFile is an fs.File without Seek or ReadAt.
 type streamOnlyFile struct{ fs.File }
 
-func TestNewFromFileRequiresRandomAccess(t *testing.T) {
+// TestNewFromFileBuffersStreamOnlyFile pins that a file without Seek and
+// ReadAt is buffered into a temporary file rather than refused. The file it
+// was given is closed once the copy is made, and FS.Close releases the copy.
+func TestNewFromFileBuffersStreamOnlyFile(t *testing.T) {
 	t.Parallel()
 	file, err := osutil.Open(testTarGzArchive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := file.Close(); err != nil {
-			t.Errorf("Close() = %v", err)
-		}
-	})
 	fsys, err := NewFromFile(t.Context(), "testassets.tar.gz", streamOnlyFile{file})
-	if err == nil {
-		t.Fatalf("NewFromFile() = %v, want an error for a file without Seek and ReadAt", fsys)
+	if err != nil {
+		if closeErr := file.Close(); closeErr != nil {
+			t.Errorf("Close() = %v", closeErr)
+		}
+		t.Fatalf("NewFromFile() = %v, want the file buffered to gain Seek and ReadAt", err)
+	}
+	if _, err := fs.ReadFile(fsys, "index.html"); err != nil {
+		t.Errorf("ReadFile(index.html) = %v", err)
+	}
+	if err := file.Close(); !errors.Is(err, fs.ErrClosed) {
+		t.Errorf("file.Close() after buffering = %v, want fs.ErrClosed", err)
+	}
+	if err := fsys.Close(); err != nil {
+		t.Errorf("Close() = %v", err)
 	}
 }
 

@@ -63,8 +63,8 @@ func (fsys *memFS) Create(name string) (types.File, error) {
 		fsys.notify(types.NotifyCreate, name)
 	}
 
-	return &memFile{
+	return &memNodeFile{
 		fsys: fsys,
-		File: buffile.New(name, nil, node.mode, node.modTime),
+		File: buffile.NewMemFile(name, nil, node.mode, node.modTime),
 	}, nil
 }

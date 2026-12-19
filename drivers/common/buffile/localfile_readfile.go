@@ -26,9 +26,7 @@ import (
 // [io.EOF] at the end comes back exactly as the temporary file reports it;
 // any other error is wrapped with the path the File was opened with.
 func (f *localFile) Read(p []byte) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpRead); err != nil {
+	if err := f.checkClosed(types.OpRead); err != nil {
 		return 0, err
 	}
 	n, err := f.tmp.Read(p)

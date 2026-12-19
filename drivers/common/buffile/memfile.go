@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"path"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudfra/ufs/drivers/types"
@@ -29,22 +30,38 @@ import (
 var _ File = (*memFile)(nil)
 
 // memFile is a [File] whose content is a memory buffer.
+//
+// There is no operating system behind the buffer, so some synchronization
+// has to live here rather than in one: every method is safe to call at the
+// same time as any other, the way each call to an [os.File] is, and the
+// order of calls that share one position is left to the caller, the same
+// as it is for an *os.File shared between goroutines. Only one lock is held
+// and only for as long as a method touches the buffer: the read methods
+// (Read, ReadAt, Seek and Stat) take it for reading, so they never wait on
+// each other, and only writes and TakeDirty's snapshot run alone.
 type memFile struct {
-	mu      sync.Mutex
-	path    string
-	content bytes.Buffer
-	offset  int64
-	mode    fs.FileMode
-	modTime time.Time
+	path string
+	mode fs.FileMode
+
+	// contentMu guards content, modTime and dirty.
+	contentMu sync.RWMutex
+	content   bytes.Buffer
+	modTime   time.Time
 
 	// dirty marks that content has been written since the file was opened (or
 	// since the last TakeDirty) and has not yet been persisted back to the
-	// backing store.
+	// backing store. Guarded by contentMu.
 	dirty bool
+
+	// offset is atomic because Read advances it and Seek moves it while
+	// holding only the read lock. The order concurrent callers see is
+	// unspecified, as it is for several handles of one OS file sharing a
+	// position.
+	offset atomic.Int64
 
 	// closed records that Close ran, so a handle the caller finished with
 	// cannot keep mutating content its driver already persisted.
-	closed bool
+	closed atomic.Bool
 }
 
 // NewMemFile returns a [File] whose content is populated with path, content, mode
@@ -79,9 +96,7 @@ func NewMemFileCopy(path string, r io.Reader, mode fs.FileMode, modTime time.Tim
 // It keeps no content: the embedding driver persists what the handle buffered
 // before calling Close. Closing an already closed File does nothing.
 func (f *memFile) Close() error {
-	f.mu.Lock()
-	f.closed = true
-	f.mu.Unlock()
+	f.closed.Store(true)
 	return nil
 }
 
@@ -92,16 +107,13 @@ func (f *memFile) Path() string {
 
 // Closed reports whether Close has run.
 func (f *memFile) Closed() bool {
-	f.mu.Lock()
-	closed := f.closed
-	f.mu.Unlock()
-	return closed
+	return f.closed.Load()
 }
 
-// checkClosedLocked returns the error a closed handle gives for op, or nil
-// while the handle is open. f.mu must be held.
-func (f *memFile) checkClosedLocked(op types.OpType) error {
-	if !f.closed {
+// checkClosed returns the error a closed handle gives for op, or nil while
+// the handle is open.
+func (f *memFile) checkClosed(op types.OpType) error {
+	if !f.closed.Load() {
 		return nil
 	}
 	return ufserrors.NewPathError(op, f.path, fs.ErrClosed)
@@ -112,9 +124,9 @@ func (f *memFile) checkClosedLocked(op types.OpType) error {
 // no closed descriptor behind either, and the embedding driver may still be
 // asking while it persists what the handle buffered.
 func (f *memFile) Stat() (fs.FileInfo, error) {
-	f.mu.Lock()
+	f.contentMu.RLock()
 	info := types.NewFileInfo(path.Base(f.path), int64(f.content.Len()), f.mode, f.modTime)
-	f.mu.Unlock()
+	f.contentMu.RUnlock()
 	return info, nil
 }
 
@@ -124,25 +136,25 @@ func (f *memFile) Stat() (fs.FileInfo, error) {
 // file's mode for the caller to persist. If persisting fails, the caller
 // should call [memFile.MarkDirty] so a later attempt retries the write.
 func (f *memFile) TakeDirty(modTime time.Time) (content []byte, mode fs.FileMode, ok bool) {
-	f.mu.Lock()
+	f.contentMu.Lock()
 	if !f.dirty {
-		f.mu.Unlock()
+		f.contentMu.Unlock()
 		return nil, 0, false
 	}
 	content = bytes.Clone(f.content.Bytes())
 	mode = f.mode
 	f.modTime = modTime
 	f.dirty = false
-	f.mu.Unlock()
+	f.contentMu.Unlock()
 	return content, mode, true
 }
 
 // MarkDirty flags the file as modified so the next [memFile.TakeDirty] returns
 // its content again.
 func (f *memFile) MarkDirty() {
-	f.mu.Lock()
+	f.contentMu.Lock()
 	f.dirty = true
-	f.mu.Unlock()
+	f.contentMu.Unlock()
 }
 
 // overwritableLocked prepares content for an n-byte write at the current
@@ -150,22 +162,23 @@ func (f *memFile) MarkDirty() {
 // most one allocation, and zero-fills the gap left by a Seek past the end
 // (the same sparse-write behavior as os.File). It returns the existing bytes
 // in [offset, offset+n) that the caller must overwrite; the caller then
-// appends the remainder of its data and advances offset by n. f.mu must be
-// held and n must be positive.
+// appends the remainder of its data and advances offset by n. f.contentMu's
+// write lock must be held and n must be positive.
 func (f *memFile) overwritableLocked(n int) []byte {
-	end := f.offset + int64(n)
+	offset := f.offset.Load()
+	end := offset + int64(n)
 	if grow := end - int64(f.content.Len()); grow > 0 {
 		f.content.Grow(int(grow))
 	}
-	if gap := f.offset - int64(f.content.Len()); gap > 0 {
+	if gap := offset - int64(f.content.Len()); gap > 0 {
 		f.writeZerosLocked(gap)
 	}
-	return f.content.Bytes()[f.offset:min(end, int64(f.content.Len()))]
+	return f.content.Bytes()[offset:min(end, int64(f.content.Len()))]
 }
 
 // writeZerosLocked appends n zero bytes to content, from the buffer's own
-// spare capacity when it has been reserved. f.mu must be held and n must be
-// positive.
+// spare capacity when it has been reserved. f.contentMu's write lock must be
+// held and n must be positive.
 func (f *memFile) writeZerosLocked(n int64) {
 	f.content.Grow(int(n))
 	zeros := f.content.AvailableBuffer()[:n]

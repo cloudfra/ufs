@@ -23,17 +23,18 @@ import (
 // Read reads from the current offset and advances it, returning [io.EOF]
 // once the offset reaches the end of the content.
 func (f *memFile) Read(p []byte) (int, error) {
-	f.mu.Lock()
-	if err := f.checkClosedLocked(types.OpRead); err != nil {
-		f.mu.Unlock()
+	f.contentMu.RLock()
+	if err := f.checkClosed(types.OpRead); err != nil {
+		f.contentMu.RUnlock()
 		return 0, err
 	}
-	if f.offset >= int64(f.content.Len()) {
-		f.mu.Unlock()
+	offset := f.offset.Load()
+	if offset >= int64(f.content.Len()) {
+		f.contentMu.RUnlock()
 		return 0, io.EOF
 	}
-	n := copy(p, f.content.Bytes()[f.offset:])
-	f.offset += int64(n)
-	f.mu.Unlock()
+	n := copy(p, f.content.Bytes()[offset:])
+	f.offset.Add(int64(n))
+	f.contentMu.RUnlock()
 	return n, nil
 }

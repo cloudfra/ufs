@@ -28,9 +28,7 @@ import (
 // Any error other than [io.EOF] is wrapped with the path the File was opened
 // with.
 func (f *localFile) ReadAt(p []byte, off int64) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpReadAt); err != nil {
+	if err := f.checkClosed(types.OpReadAt); err != nil {
 		return 0, err
 	}
 	n, err := f.tmp.ReadAt(p, off)

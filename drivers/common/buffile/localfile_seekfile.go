@@ -30,9 +30,7 @@ import (
 // unevenly across platforms: this keeps both buffile implementations answering
 // the same way.
 func (f *localFile) Seek(offset int64, whence int) (int64, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpSeek); err != nil {
+	if err := f.checkClosed(types.OpSeek); err != nil {
 		return 0, err
 	}
 	switch whence {

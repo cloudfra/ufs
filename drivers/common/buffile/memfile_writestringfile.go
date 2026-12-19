@@ -21,19 +21,19 @@ import (
 // WriteString is like [memFile.Write] but takes a string, avoiding a []byte
 // conversion.
 func (f *memFile) WriteString(s string) (int, error) {
-	f.mu.Lock()
-	if err := f.checkClosedLocked(types.OpWrite); err != nil {
-		f.mu.Unlock()
+	f.contentMu.Lock()
+	if err := f.checkClosed(types.OpWrite); err != nil {
+		f.contentMu.Unlock()
 		return 0, err
 	}
 	if len(s) == 0 {
-		f.mu.Unlock()
+		f.contentMu.Unlock()
 		return 0, nil
 	}
 	n := copy(f.overwritableLocked(len(s)), s)
 	f.content.WriteString(s[n:])
-	f.offset += int64(len(s))
+	f.offset.Add(int64(len(s)))
 	f.dirty = true
-	f.mu.Unlock()
+	f.contentMu.Unlock()
 	return len(s), nil
 }

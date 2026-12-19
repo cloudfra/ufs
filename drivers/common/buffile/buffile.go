@@ -26,9 +26,12 @@
 // Truncate semantics, and the dirty-marking pair [File.TakeDirty] and
 // [File.MarkDirty] that lets a driver persist what changed.
 //
-// A handle is safe for concurrent use and does not persist anything itself:
-// how and when content reaches the backing store is the embedding driver's
-// decision, always taken outside this package.
+// A single handle is as safe for concurrent calls as an *os.File is: every
+// method stands on its own against the others, and the order of calls that
+// share one position, a Seek followed by a Read for example, is left to the
+// caller. A handle never persists anything itself: how and when content
+// reaches the backing store is the embedding driver's decision, always
+// taken outside this package.
 package buffile
 
 import (

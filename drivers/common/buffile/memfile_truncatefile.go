@@ -27,13 +27,13 @@ import (
 // size reaches past the end, and leaves the offset where it stands, as
 // [os.File.Truncate] does.
 func (f *memFile) Truncate(size int64) error {
-	f.mu.Lock()
-	if err := f.checkClosedLocked(types.OpTruncate); err != nil {
-		f.mu.Unlock()
+	f.contentMu.Lock()
+	if err := f.checkClosed(types.OpTruncate); err != nil {
+		f.contentMu.Unlock()
 		return err
 	}
 	if size < 0 {
-		f.mu.Unlock()
+		f.contentMu.Unlock()
 		return ufserrors.NewPathError(types.OpTruncate, f.path, fmt.Errorf("size %d is negative: %w", size, fs.ErrInvalid))
 	}
 	current := int64(f.content.Len())
@@ -44,6 +44,6 @@ func (f *memFile) Truncate(size int64) error {
 		f.writeZerosLocked(size - current)
 	}
 	f.dirty = true
-	f.mu.Unlock()
+	f.contentMu.Unlock()
 	return nil
 }

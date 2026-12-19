@@ -25,17 +25,17 @@ import (
 // WriteAt writes p starting at off without moving the offset, extending the
 // file and zero-filling any gap before off, as [os.File.WriteAt] does.
 func (f *memFile) WriteAt(p []byte, off int64) (int, error) {
-	f.mu.Lock()
-	if err := f.checkClosedLocked(types.OpWrite); err != nil {
-		f.mu.Unlock()
+	f.contentMu.Lock()
+	if err := f.checkClosed(types.OpWrite); err != nil {
+		f.contentMu.Unlock()
 		return 0, err
 	}
 	if off < 0 {
-		f.mu.Unlock()
+		f.contentMu.Unlock()
 		return 0, ufserrors.NewPathError(types.OpWrite, f.path, fmt.Errorf("offset %d is negative: %w", off, fs.ErrInvalid))
 	}
 	if len(p) == 0 {
-		f.mu.Unlock()
+		f.contentMu.Unlock()
 		return 0, nil
 	}
 	if off > int64(f.content.Len()) {
@@ -44,6 +44,6 @@ func (f *memFile) WriteAt(p []byte, off int64) (int, error) {
 	n := copy(f.content.Bytes()[off:], p)
 	f.content.Write(p[n:])
 	f.dirty = true
-	f.mu.Unlock()
+	f.contentMu.Unlock()
 	return len(p), nil
 }

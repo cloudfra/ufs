@@ -23,14 +23,12 @@ import (
 // when size reaches past the end, and leaves its offset where it stands, as
 // [os.File.Truncate] does.
 func (f *localFile) Truncate(size int64) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpTruncate); err != nil {
+	if err := f.checkClosed(types.OpTruncate); err != nil {
 		return err
 	}
 	if err := f.tmp.Truncate(size); err != nil {
 		return ufserrors.NewPathError(types.OpTruncate, f.path, err)
 	}
-	f.dirty = true
+	f.dirty.Store(true)
 	return nil
 }

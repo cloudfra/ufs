@@ -380,6 +380,32 @@ func TestFileSeekAfterClose(t *testing.T) {
 	})
 }
 
+// TestFileStatDoesNotMoveOffset pins that answering the size leaves the
+// handle's position where it stands, so a Read after a Stat goes on where
+// the last one left off.
+func TestFileStatDoesNotMoveOffset(t *testing.T) {
+	eachImpl(t, func(t *testing.T, newFile func(string, string) File) {
+		f := newFile("s.txt", "abcdef")
+		buf := make([]byte, 2)
+		if _, err := f.Read(buf); err != nil {
+			t.Fatal(err)
+		}
+		info, err := f.Stat()
+		if err != nil {
+			t.Fatalf("Stat() = %v, want nil", err)
+		}
+		if info.Size() != 6 {
+			t.Errorf("Stat().Size() = %d, want 6", info.Size())
+		}
+		if _, err := f.Read(buf); err != nil {
+			t.Fatalf("Read() after Stat() = %v, want nil", err)
+		}
+		if string(buf) != "cd" {
+			t.Errorf("Read() after Stat() = %q, want %q", buf, "cd")
+		}
+	})
+}
+
 // TestMemFileErrorIdentity pins the fs.ErrInvalid wrapping the memory
 // implementation gives for the argument errors the temporary-file
 // implementation inherits from [os.File].

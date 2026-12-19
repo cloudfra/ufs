@@ -26,9 +26,7 @@ import (
 // offset, extending the file and zero-filling any gap before off, as
 // [os.File.WriteAt] does.
 func (f *localFile) WriteAt(p []byte, off int64) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpWrite); err != nil {
+	if err := f.checkClosed(types.OpWrite); err != nil {
 		return 0, err
 	}
 	n, err := f.tmp.WriteAt(p, off)
@@ -36,7 +34,7 @@ func (f *localFile) WriteAt(p []byte, off int64) (int, error) {
 		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
 	}
 	if n > 0 {
-		f.dirty = true
+		f.dirty.Store(true)
 	}
 	return n, err
 }

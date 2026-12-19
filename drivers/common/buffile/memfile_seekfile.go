@@ -27,24 +27,24 @@ import (
 // allowed; seeking before the start returns an error wrapping [fs.ErrInvalid].
 // It keeps answering after Close for the reason [memFile.Stat] does.
 func (f *memFile) Seek(offset int64, whence int) (int64, error) {
-	f.mu.Lock()
+	f.contentMu.RLock()
 	var newOffset int64
 	switch whence {
 	case io.SeekStart:
 		newOffset = offset
 	case io.SeekCurrent:
-		newOffset = f.offset + offset
+		newOffset = f.offset.Load() + offset
 	case io.SeekEnd:
 		newOffset = int64(f.content.Len()) + offset
 	default:
-		f.mu.Unlock()
+		f.contentMu.RUnlock()
 		return 0, ufserrors.NewPathError(types.OpSeek, f.path, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
 	}
 	if newOffset < 0 {
-		f.mu.Unlock()
+		f.contentMu.RUnlock()
 		return 0, ufserrors.NewPathError(types.OpSeek, f.path, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, newOffset, fs.ErrInvalid))
 	}
-	f.offset = newOffset
-	f.mu.Unlock()
+	f.offset.Store(newOffset)
+	f.contentMu.RUnlock()
 	return newOffset, nil
 }

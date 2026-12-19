@@ -23,9 +23,7 @@ import (
 // existing bytes or extending the file (zero-filling any gap left by a Seek
 // past the end), and marks the file dirty.
 func (f *localFile) Write(p []byte) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpWrite); err != nil {
+	if err := f.checkClosed(types.OpWrite); err != nil {
 		return 0, err
 	}
 	n, err := f.tmp.Write(p)
@@ -33,7 +31,7 @@ func (f *localFile) Write(p []byte) (int, error) {
 		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
 	}
 	if n > 0 {
-		f.dirty = true
+		f.dirty.Store(true)
 	}
 	return n, nil
 }

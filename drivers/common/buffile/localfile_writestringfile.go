@@ -21,9 +21,7 @@ import (
 
 // WriteString is like [localFile.Write] but takes a string.
 func (f *localFile) WriteString(s string) (int, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if err := f.checkClosedLocked(types.OpWrite); err != nil {
+	if err := f.checkClosed(types.OpWrite); err != nil {
 		return 0, err
 	}
 	n, err := f.tmp.WriteString(s)
@@ -31,7 +29,7 @@ func (f *localFile) WriteString(s string) (int, error) {
 		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
 	}
 	if n > 0 {
-		f.dirty = true
+		f.dirty.Store(true)
 	}
 	return n, nil
 }

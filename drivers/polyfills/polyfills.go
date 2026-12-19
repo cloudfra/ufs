@@ -25,4 +25,10 @@
 // error rather than guessing. The standin costs extra round trips (a stat per
 // level) and is never atomic, so a file system that implements the operation
 // natively is always preferred.
+//
+// Buffering a file copies its content into a private buffer only when the
+// methods it lacks cannot be derived from the ones it provides. That buffer is
+// the one drivers/common/buffile holds: an in-memory one, or a temporary file
+// named ufs-buffile-*.tmp in the default temporary directory, removed when the
+// buffered file is closed.
 package polyfills

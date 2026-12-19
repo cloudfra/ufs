@@ -314,9 +314,9 @@ func (f *bufferedFile) bufferContent(writable bool, mode BufferMode) error {
 	var buf buffile.File
 	var err error
 	if mode == BufferDisk {
-		buf, err = buffile.NewLocalCopy(info.Name(), f.file, info.Mode(), info.ModTime())
+		buf, err = buffile.NewLocalFileCopy(info.Name(), f.file, info.Mode(), info.ModTime())
 	} else {
-		buf, err = buffile.NewCopy(info.Name(), f.file, info.Mode(), info.ModTime())
+		buf, err = buffile.NewMemFileCopy(info.Name(), f.file, info.Mode(), info.ModTime())
 	}
 	if err != nil {
 		return ufserrors.Join(err, f.file.Close())

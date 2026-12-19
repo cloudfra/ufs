@@ -51,11 +51,11 @@ type localFile struct {
 	closed bool
 }
 
-// NewLocalCopy returns a [File] holding a copy of everything io.Copy reads
+// NewLocalFileCopy returns a [File] holding a copy of everything io.Copy reads
 // from r in a temporary file, created by [os.CreateTemp] and removed by
 // Close. On failure r is left as io.Copy left it and nothing is left behind
 // in the temporary directory.
-func NewLocalCopy(path string, r io.Reader, mode fs.FileMode, modTime time.Time) (File, error) {
+func NewLocalFileCopy(path string, r io.Reader, mode fs.FileMode, modTime time.Time) (File, error) {
 	tmp, err := osutil.CreateTemp("", "ufs-buffile-*.tmp")
 	if err != nil {
 		return nil, err

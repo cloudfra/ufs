@@ -18,9 +18,9 @@
 // (on Close, for example), and [drivers/polyfills] when a file it adapts has
 // to be copied to gain a working Seek and ReadAt.
 //
-// The content lives in one of two places: an in-memory buffer ([New],
-// [NewCopy]) or a temporary file the operating system created, removed by
-// Close ([NewLocalCopy]). Everything is handed out as the single [File]
+// The content lives in one of two places: an in-memory buffer ([NewMemFile],
+// [NewMemFileCopy]) or a temporary file the operating system created, removed by
+// Close ([NewLocalFileCopy]). Everything is handed out as the single [File]
 // interface, so what a caller sees does not depend on which one it got: the
 // methods follow [os.File], including its Read, Seek, ReadAt, WriteAt and
 // Truncate semantics, and the dirty-marking pair [File.TakeDirty] and
@@ -41,8 +41,8 @@ import (
 // File is a fully-buffered file handle, whatever backs it: the full
 // [types.File], its optional capabilities [types.WriteAtFile] and
 // [types.TruncateFile], the path it was opened with, and the dirty-marking
-// pair a driver uses to persist what was written. [New], [NewCopy] and
-// [NewLocalCopy] return one; callers outside this package hold nothing else.
+// pair a driver uses to persist what was written. [NewMemFile], [NewMemFileCopy] and
+// [NewLocalFileCopy] return one; callers outside this package hold nothing else.
 type File interface {
 	types.File
 	types.WriteAtFile

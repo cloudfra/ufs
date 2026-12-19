@@ -387,7 +387,7 @@ func (fsys *memFS) Open(name string) (fs.File, error) {
 	}
 	file := &memFile{
 		fsys: fsys,
-		File: buffile.New(name, bytes.Clone(node.content), node.mode, node.modTime),
+		File: buffile.NewMemFile(name, bytes.Clone(node.content), node.mode, node.modTime),
 	}
 	fsys.mu.RUnlock()
 	return file, nil

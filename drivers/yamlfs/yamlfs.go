@@ -110,7 +110,7 @@ func (fsys *yamlFS) Open(name string) (fs.File, error) {
 	}
 	// The tree never changes once built, so the handle's buffer can share a
 	// leaf's content; the read-only wrap is what keeps that sharing safe.
-	return polyfills.ToReadOnlyFile(buffile.New(name, entry.content, entry.info.Mode(), entry.info.ModTime())), nil
+	return polyfills.ToReadOnlyFile(buffile.NewMemFile(name, entry.content, entry.info.Mode(), entry.info.ModTime())), nil
 }
 
 // lookup walks the components of name down the tree from the root.

@@ -48,10 +48,10 @@ type memFile struct {
 	closed bool
 }
 
-// New returns a [File] whose content is populated with path, content, mode
+// NewMemFile returns a [File] whose content is populated with path, content, mode
 // and modTime. The File takes ownership of content; callers must not modify
 // it afterwards.
-func New(path string, content []byte, mode fs.FileMode, modTime time.Time) File {
+func NewMemFile(path string, content []byte, mode fs.FileMode, modTime time.Time) File {
 	return &memFile{
 		path:    path,
 		content: *bytes.NewBuffer(content),
@@ -60,10 +60,10 @@ func New(path string, content []byte, mode fs.FileMode, modTime time.Time) File 
 	}
 }
 
-// NewCopy returns a [File] holding a copy of everything ReadAll reads from r.
+// NewMemFileCopy returns a [File] holding a copy of everything ReadAll reads from r.
 // On failure r is left as ReadAll left it: the caller still owns it and its
 // Close.
-func NewCopy(path string, r io.Reader, mode fs.FileMode, modTime time.Time) (File, error) {
+func NewMemFileCopy(path string, r io.Reader, mode fs.FileMode, modTime time.Time) (File, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err

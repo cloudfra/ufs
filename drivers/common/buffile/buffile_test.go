@@ -35,16 +35,16 @@ func newTestFile(pathName, content string) File {
 
 // newMemFile returns a memory-backed File.
 func newMemFile(pathName, content string) File {
-	return New(pathName, []byte(content), 0o644, testModTime)
+	return NewMemFile(pathName, []byte(content), 0o644, testModTime)
 }
 
 // newLocalFile returns a temporary-file-backed File. Its Close runs in the
 // cleanup as well as in the test: closing twice is a documented no-op.
 func newLocalFile(t *testing.T, pathName, content string) File {
 	t.Helper()
-	f, err := NewLocalCopy(pathName, strings.NewReader(content), 0o644, testModTime)
+	f, err := NewLocalFileCopy(pathName, strings.NewReader(content), 0o644, testModTime)
 	if err != nil {
-		t.Fatalf("NewLocalCopy() = %v, want nil", err)
+		t.Fatalf("NewLocalFileCopy() = %v, want nil", err)
 	}
 	t.Cleanup(func() {
 		if err := f.Close(); err != nil {
@@ -62,10 +62,10 @@ func eachImpl(t *testing.T, fn func(t *testing.T, newFile func(pathName, content
 }
 
 func TestConstructors(t *testing.T) {
-	t.Run("NewCopy", func(t *testing.T) {
-		f, err := NewCopy("copied.txt", strings.NewReader("hello"), 0o600, testModTime)
+	t.Run("NewMemFileCopy", func(t *testing.T) {
+		f, err := NewMemFileCopy("copied.txt", strings.NewReader("hello"), 0o600, testModTime)
 		if err != nil {
-			t.Fatalf("NewCopy() = %v, want nil", err)
+			t.Fatalf("NewMemFileCopy() = %v, want nil", err)
 		}
 		info, err := f.Stat()
 		if err != nil {
@@ -76,20 +76,20 @@ func TestConstructors(t *testing.T) {
 		}
 	})
 
-	t.Run("NewCopy_error", func(t *testing.T) {
-		f, err := NewCopy("bad.txt", iotest.ErrReader(errors.New("boom")), 0o644, testModTime)
+	t.Run("NewMemFileCopy_error", func(t *testing.T) {
+		f, err := NewMemFileCopy("bad.txt", iotest.ErrReader(errors.New("boom")), 0o644, testModTime)
 		if err == nil {
-			t.Fatal("NewCopy() = nil, want error")
+			t.Fatal("NewMemFileCopy() = nil, want error")
 		}
 		if f != nil {
-			t.Errorf("NewCopy() returned %v alongside an error, want nil", f)
+			t.Errorf("NewMemFileCopy() returned %v alongside an error, want nil", f)
 		}
 	})
 
-	t.Run("NewLocalCopy", func(t *testing.T) {
-		f, err := NewLocalCopy("disk.txt", strings.NewReader("hello"), 0o600, testModTime)
+	t.Run("NewLocalFileCopy", func(t *testing.T) {
+		f, err := NewLocalFileCopy("disk.txt", strings.NewReader("hello"), 0o600, testModTime)
 		if err != nil {
-			t.Fatalf("NewLocalCopy() = %v, want nil", err)
+			t.Fatalf("NewLocalFileCopy() = %v, want nil", err)
 		}
 		defer func() {
 			if err := f.Close(); err != nil {
@@ -105,13 +105,13 @@ func TestConstructors(t *testing.T) {
 		}
 	})
 
-	t.Run("NewLocalCopy_error", func(t *testing.T) {
-		f, err := NewLocalCopy("bad.txt", iotest.ErrReader(errors.New("boom")), 0o644, testModTime)
+	t.Run("NewLocalFileCopy_error", func(t *testing.T) {
+		f, err := NewLocalFileCopy("bad.txt", iotest.ErrReader(errors.New("boom")), 0o644, testModTime)
 		if err == nil {
-			t.Fatal("NewLocalCopy() = nil, want error")
+			t.Fatal("NewLocalFileCopy() = nil, want error")
 		}
 		if f != nil {
-			t.Errorf("NewLocalCopy() returned %v alongside an error, want nil", f)
+			t.Errorf("NewLocalFileCopy() returned %v alongside an error, want nil", f)
 		}
 	})
 }

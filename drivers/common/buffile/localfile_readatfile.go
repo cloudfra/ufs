@@ -14,26 +14,10 @@
 
 package buffile
 
-import (
-	"errors"
-	"io"
-
-	"github.com/cloudfra/ufs/drivers/types"
-	"github.com/cloudfra/ufs/internal/ufserrors"
-)
-
 // ReadAt reads len(p) bytes starting at off without moving the temporary
 // file's offset, reporting [io.EOF] only when it came up short and no error
 // when a read fills p exactly at the end, exactly as [os.File.ReadAt] does.
-// Any error other than [io.EOF] is wrapped with the path the File was opened
-// with.
 func (f *localFile) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.checkClosed(types.OpReadAt); err != nil {
-		return 0, err
-	}
 	n, err := f.tmp.ReadAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return n, ufserrors.NewPathError(types.OpReadAt, f.path, err)
-	}
-	return n, err
+	return n, rewritePathError(err, f.path)
 }

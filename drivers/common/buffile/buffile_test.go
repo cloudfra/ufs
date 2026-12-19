@@ -19,7 +19,6 @@ import (
 	"io"
 	"io/fs"
 	"strings"
-	"sync"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -655,13 +654,26 @@ func TestFileClosed(t *testing.T) {
 			}
 		})
 
-		t.Run("stat_keeps_answering", func(t *testing.T) {
-			info, err := f.Stat()
-			if err != nil {
-				t.Fatalf("Stat() after Close = %v, want nil", err)
+		t.Run("stat_after_close", func(t *testing.T) {
+			if _, ok := f.(*memFile); ok {
+				info, err := f.Stat()
+				if err != nil {
+					t.Fatalf("Stat() after Close = %v, want nil", err)
+				}
+				if info.Name() != "c.txt" || info.Mode() != 0o644 {
+					t.Errorf("Stat() after Close = (%q, %v), want the name and mode the handle was opened with", info.Name(), info.Mode())
+				}
+				return
 			}
-			if info.Name() != "c.txt" || info.Mode() != 0o644 {
-				t.Errorf("Stat() after Close = (%q, %v), want the name and mode the handle was opened with", info.Name(), info.Mode())
+			_, err := f.Stat()
+			if !errors.Is(err, fs.ErrClosed) {
+				t.Errorf("Stat() after Close = %v, want it to wrap fs.ErrClosed", err)
+			}
+			var pe *fs.PathError
+			if !errors.As(err, &pe) {
+				t.Errorf("Stat() after Close = %v, want a *fs.PathError", err)
+			} else if pe.Path != "c.txt" {
+				t.Errorf("Stat() after Close PathError.Path = %q, want %q", pe.Path, "c.txt")
 			}
 		})
 
@@ -760,46 +772,6 @@ func TestFileTakeDirty(t *testing.T) {
 				t.Error("empty writes marked the file dirty, want still clean")
 			}
 		})
-	})
-}
-
-func TestFileConcurrentAccess(t *testing.T) {
-	eachImpl(t, func(t *testing.T, newFile func(string, string) File) {
-		f := newFile("concurrent.txt", "the quick brown fox jumps over the lazy dog")
-		var wg sync.WaitGroup
-		for range 8 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for range 20 {
-					if _, err := f.Write([]byte("x")); err != nil {
-						t.Error(err)
-						return
-					}
-					if _, err := f.ReadAt(make([]byte, 4), 0); err != nil {
-						t.Error(err)
-						return
-					}
-					if _, err := f.Seek(0, io.SeekStart); err != nil {
-						t.Error(err)
-						return
-					}
-					// Eight handles share one position, so another goroutine can
-					// consume up to the end between this Seek and this Read;
-					// reaching [io.EOF] there is legitimate, a different error
-					// is not.
-					if _, err := f.Read(make([]byte, 4)); err != nil && !errors.Is(err, io.EOF) {
-						t.Error(err)
-						return
-					}
-					if _, err := f.Stat(); err != nil {
-						t.Error(err)
-						return
-					}
-				}
-			}()
-		}
-		wg.Wait()
 	})
 }
 

@@ -14,21 +14,13 @@
 
 package buffile
 
-import (
-	"github.com/cloudfra/ufs/drivers/types"
-	"github.com/cloudfra/ufs/internal/ufserrors"
-)
-
 // Truncate changes the temporary file to size bytes, extending it with zeros
 // when size reaches past the end, and leaves its offset where it stands, as
 // [os.File.Truncate] does.
 func (f *localFile) Truncate(size int64) error {
-	if err := f.checkClosed(types.OpTruncate); err != nil {
-		return err
+	err := f.tmp.Truncate(size)
+	if err == nil {
+		f.dirty = true
 	}
-	if err := f.tmp.Truncate(size); err != nil {
-		return ufserrors.NewPathError(types.OpTruncate, f.path, err)
-	}
-	f.dirty.Store(true)
-	return nil
+	return rewritePathError(err, f.path)
 }

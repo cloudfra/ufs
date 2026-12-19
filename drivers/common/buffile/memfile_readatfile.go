@@ -27,21 +27,16 @@ import (
 // reports [io.EOF] only when it came up short, and no error when a read
 // fills p exactly at the end, as [os.File.ReadAt] does.
 func (f *memFile) ReadAt(p []byte, off int64) (int, error) {
-	f.contentMu.RLock()
 	if err := f.checkClosed(types.OpReadAt); err != nil {
-		f.contentMu.RUnlock()
 		return 0, err
 	}
 	if off < 0 {
-		f.contentMu.RUnlock()
 		return 0, ufserrors.NewPathError(types.OpReadAt, f.path, fmt.Errorf("offset %d is negative: %w", off, fs.ErrInvalid))
 	}
 	if off >= int64(f.content.Len()) {
-		f.contentMu.RUnlock()
 		return 0, io.EOF
 	}
 	n := copy(p, f.content.Bytes()[off:])
-	f.contentMu.RUnlock()
 	if n < len(p) {
 		return n, io.EOF
 	}

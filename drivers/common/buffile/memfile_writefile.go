@@ -22,19 +22,15 @@ import (
 // extending the file (zero-filling any gap left by a Seek past the end), and
 // marks the file dirty. It never touches the backing store.
 func (f *memFile) Write(p []byte) (int, error) {
-	f.contentMu.Lock()
 	if err := f.checkClosed(types.OpWrite); err != nil {
-		f.contentMu.Unlock()
 		return 0, err
 	}
 	if len(p) == 0 {
-		f.contentMu.Unlock()
 		return 0, nil
 	}
-	n := copy(f.overwritableLocked(len(p)), p)
+	n := copy(f.overwritable(len(p)), p)
 	f.content.Write(p[n:])
-	f.offset.Add(int64(len(p)))
+	f.offset += int64(len(p))
 	f.dirty = true
-	f.contentMu.Unlock()
 	return len(p), nil
 }

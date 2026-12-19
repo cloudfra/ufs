@@ -14,22 +14,11 @@
 
 package buffile
 
-import (
-	"github.com/cloudfra/ufs/drivers/types"
-	"github.com/cloudfra/ufs/internal/ufserrors"
-)
-
 // WriteString is like [localFile.Write] but takes a string.
 func (f *localFile) WriteString(s string) (int, error) {
-	if err := f.checkClosed(types.OpWrite); err != nil {
-		return 0, err
-	}
 	n, err := f.tmp.WriteString(s)
-	if err != nil {
-		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
-	}
 	if n > 0 {
-		f.dirty.Store(true)
+		f.dirty = true
 	}
-	return n, nil
+	return n, rewritePathError(err, f.path)
 }

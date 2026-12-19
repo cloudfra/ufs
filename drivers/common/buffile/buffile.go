@@ -26,12 +26,11 @@
 // Truncate semantics, and the dirty-marking pair [File.TakeDirty] and
 // [File.MarkDirty] that lets a driver persist what changed.
 //
-// A single handle is as safe for concurrent calls as an *os.File is: every
-// method stands on its own against the others, and the order of calls that
-// share one position, a Seek followed by a Read for example, is left to the
-// caller. A handle never persists anything itself: how and when content
-// reaches the backing store is the embedding driver's decision, always
-// taken outside this package.
+// A single handle is not safe for concurrent use: a caller must not call
+// one handle's methods from more than one goroutine at a time, or serialize
+// the calls itself. A handle never persists anything itself: how and when
+// content reaches the backing store is the driver's decision, always taken
+// outside this package.
 package buffile
 
 import (
@@ -45,18 +44,20 @@ import (
 // [types.File], its optional capabilities [types.WriteAtFile] and
 // [types.TruncateFile], the path it was opened with, and the dirty-marking
 // pair a driver uses to persist what was written. [NewMemFile], [NewMemFileCopy] and
-// [NewLocalFileCopy] return one; callers outside this package hold nothing else.
+// [NewLocalFileCopy] return one; callers outside this package hold nothing
+// else. A File is not safe for concurrent use.
 type File interface {
 	types.File
 	types.WriteAtFile
 	types.TruncateFile
 
-	// Path returns the path the file was opened with.
+	// Path returns the path the file represents in the file system that
+	// opened it, never the path of a temporary file holding its content.
 	Path() string
 
-	// Closed reports whether Close has run. An embedding driver whose handle
-	// also enforces an access mode reads it to decide which refusal a later
-	// operation gets, since its own guard runs before this package's.
+	// Closed reports whether Close has run. A driver that enforces an access
+	// mode on a handle built from a File reads it to decide which refusal a
+	// later operation gets, since its own guard runs before this package's.
 	Closed() bool
 
 	// TakeDirty reports whether the content has been written since the file

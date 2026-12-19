@@ -14,24 +14,13 @@
 
 package buffile
 
-import (
-	"github.com/cloudfra/ufs/drivers/types"
-	"github.com/cloudfra/ufs/internal/ufserrors"
-)
-
 // Write writes p at the current offset of the temporary file, overwriting
 // existing bytes or extending the file (zero-filling any gap left by a Seek
 // past the end), and marks the file dirty.
 func (f *localFile) Write(p []byte) (int, error) {
-	if err := f.checkClosed(types.OpWrite); err != nil {
-		return 0, err
-	}
 	n, err := f.tmp.Write(p)
-	if err != nil {
-		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
-	}
 	if n > 0 {
-		f.dirty.Store(true)
+		f.dirty = true
 	}
-	return n, nil
+	return n, rewritePathError(err, f.path)
 }

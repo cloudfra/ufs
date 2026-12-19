@@ -14,27 +14,13 @@
 
 package buffile
 
-import (
-	"errors"
-	"io"
-
-	"github.com/cloudfra/ufs/drivers/types"
-	"github.com/cloudfra/ufs/internal/ufserrors"
-)
-
 // WriteAt writes p starting at off of the temporary file without moving its
 // offset, extending the file and zero-filling any gap before off, as
 // [os.File.WriteAt] does.
 func (f *localFile) WriteAt(p []byte, off int64) (int, error) {
-	if err := f.checkClosed(types.OpWrite); err != nil {
-		return 0, err
-	}
 	n, err := f.tmp.WriteAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return n, ufserrors.NewPathError(types.OpWrite, f.path, err)
-	}
 	if n > 0 {
-		f.dirty.Store(true)
+		f.dirty = true
 	}
-	return n, err
+	return n, rewritePathError(err, f.path)
 }

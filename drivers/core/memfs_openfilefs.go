@@ -134,9 +134,9 @@ func (fsys *memFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File
 	}
 
 	f := &memOpenFile{
-		memFile: &memFile{
+		memNodeFile: &memNodeFile{
 			fsys: fsys,
-			File: buffile.New(name, bytes.Clone(node.content), node.mode, node.modTime),
+			File: buffile.NewMemFile(name, bytes.Clone(node.content), node.mode, node.modTime),
 		},
 		reads:   reads,
 		writes:  writes,

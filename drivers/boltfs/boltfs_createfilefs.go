@@ -71,6 +71,6 @@ func (fsys *boltFS) Create(name string) (types.File, error) {
 
 	return &boltFile{
 		fsys: fsys,
-		File: buffile.New(name, nil, mode, now),
+		File: buffile.NewMemFile(name, nil, mode, now),
 	}, nil
 }

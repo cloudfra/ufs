@@ -746,6 +746,49 @@ func TestNestFSStaleArchiveMountPruned(t *testing.T) {
 	}
 }
 
+// TestNestFSArchiveWithoutHostPath mounts an archive written into a base file
+// system that has no host path for it: the archive driver is handed the
+// nest's buffered handle for the zip and reads the archive through it.
+func TestNestFSArchiveWithoutHostPath(t *testing.T) {
+	t.Parallel()
+	fsys, err := newNestFS(t.Context(), "memory://")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	zipPath := ufsTesting.ZipDir(t, testAssetsFilesDir)
+	data, err := osutil.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := fsys.Create("testassets.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fs.ReadDir(fsys, pathutil.CwdPath); err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(fsys, "testassets.zip.d/index.html")
+	if err != nil {
+		t.Fatalf("ReadFile(testassets.zip.d/index.html) = %v, want nil", err)
+	}
+	want, err := osutil.ReadFile(testAssetsFilesDir + "/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("index.html through the mounted archive = %q, want %q", got, want)
+	}
+}
+
 // TestNestFSMountParentDirectory covers a directory that exists only because
 // a file system is mounted below it: the base has no "a", but "a/b" is a
 // mount. ReadDir already listed "a"; Stat, Lstat and Open must agree.

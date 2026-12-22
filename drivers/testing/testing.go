@@ -37,6 +37,12 @@ type Args struct {
 	// Bucket indicates that the file system may not have an explicit directory structure.
 	Bucket bool
 
+	// NoAccessTime indicates that the file system keeps no access time of its own, so the
+	// access time it reports is one it took from somewhere else. A file system whose Stat
+	// hands back the platform's stat structure, as a local file system does, is otherwise
+	// judged on an access time it was never able to hold.
+	NoAccessTime bool
+
 	fsType reflect.Type
 }
 
@@ -131,6 +137,7 @@ func FS(t *testing.T, args Args, createFSFunc func(t *testing.T) types.SimpleFS)
 
 	copyFileFS(t, args, createFSFunc)
 	uriGetFS(t, args, createFSFunc)
+	externalPathGetFS(t, args, createFSFunc)
 	comparableFS(t, args, createFSFunc)
 	wrapperFS(t, args, createFSFunc)
 	mkdirAllFS(t, args, createFSFunc)
@@ -144,6 +151,7 @@ func FS(t *testing.T, args Args, createFSFunc func(t *testing.T) types.SimpleFS)
 	stringerFS(t, args, createFSFunc)
 	deviceInfoGet(t, args, createFSFunc)
 	chtimesFS(t, args, createFSFunc)
+	closestParentFS(t, args, createFSFunc)
 	writeFileFS(t, args, createFSFunc)
 	closeDuringOperations(t, args, createFSFunc)
 

@@ -33,7 +33,7 @@ var _ types.Watcher = (*nestFS)(nil)
 // not support watching. When name is inside a mount, the paths passed to hook
 // are still relative to the root of this file system.
 func (fsys *nestFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
-	if err := fsys.validPath("watch", name); err != nil {
+	if err := fsys.validPath(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 
@@ -44,7 +44,7 @@ func (fsys *nestFS) Watch(ctx context.Context, name string, hook types.NotifyHoo
 
 	w, ok := mountFS.fsys.(types.Watcher)
 	if !ok {
-		return nil, ufserrors.NewPathError("watch", name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrInvalid)
 	}
 
 	// The backend reports paths relative to its own root. Translate them back
@@ -63,7 +63,7 @@ func (fsys *nestFS) Watch(ctx context.Context, name string, hook types.NotifyHoo
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return nil, ufserrors.NewPathError("watch", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrClosed)
 	}
 	closer, err := w.Watch(ctx, subName, hook)
 	mountFS.mu.RUnlock()

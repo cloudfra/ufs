@@ -19,17 +19,19 @@ package faultfs
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *faultFS) Stat(name string) (fs.FileInfo, error) {
-	if err := fsys.maybeInjectFault("stat", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.Stat(name)
 }
 
 func (fsys *faultFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := fsys.maybeInjectFault("lstat", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.Lstat(name)

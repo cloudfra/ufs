@@ -61,9 +61,6 @@ const (
 	// given. It is served by the null file system in drivers/core.
 	defaultRootSource = "null:"
 
-	// mountOp is the operation reported in errors from mounting a file system.
-	mountOp = "mount"
-
 	// fstab mount options.
 	fstabReadOnly  = "ro"
 	fstabReadWrite = "rw"
@@ -412,14 +409,14 @@ func newBaseFS(ctx context.Context, name string) (types.WriteFS, error) {
 	// drivers/embedfs wraps a Go embed.FS directly and has no URI-based
 	// constructor; give a clear error instead of an unhelpful "not found".
 	if strings.HasPrefix(name, embedFSPrefix) {
-		return nil, ufserrors.NewPathError(mountOp, name, fmt.Errorf("embed:// file systems must be created with drivers/embedfs.New, not New(): %w", fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("embed:// file systems must be created with drivers/embedfs.New, not New(): %w", fs.ErrInvalid))
 	}
 	r := getRegistrar()
 	driver, err := r.matchDriver(name)
 	if err != nil {
 		// Drivers outside this package (drivers/...) register their scheme only
 		// when imported, so a missing blank import looks like an unknown path.
-		return nil, ufserrors.NewPathError(mountOp, name, fmt.Errorf("%q is not a valid mount path for %s; if it needs a driver from github.com/cloudfra/ufs/drivers, check that the driver package is imported, %w", name, runtime.GOOS, err))
+		return nil, ufserrors.NewPathError(types.OpMount, name, fmt.Errorf("%q is not a valid mount path for %s; if it needs a driver from github.com/cloudfra/ufs/drivers, check that the driver package is imported, %w", name, runtime.GOOS, err))
 	}
 	fsys, err := r.create(ctx, name)
 	if err != nil {
@@ -570,7 +567,7 @@ var defaultRootSpec = MountSpec{
 func newDecoratedFS(ctx context.Context, name string, opts []MountOption) (types.WriteFS, error) {
 	name, uriOpts, err := splitURIOptions(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError(mountOp, name, err)
+		return nil, ufserrors.NewPathError(types.OpMount, name, err)
 	}
 	if len(uriOpts) > 0 {
 		opts = append(uriOpts, opts...)
@@ -581,7 +578,7 @@ func newDecoratedFS(ctx context.Context, name string, opts []MountOption) (types
 	// a read-only view of that very driver.
 	name, _, err = uri.RemoveParameter(name, []string{roQueryParam})
 	if err != nil {
-		return nil, ufserrors.NewPathError(mountOp, name, err)
+		return nil, ufserrors.NewPathError(types.OpMount, name, err)
 	}
 	baseFS, err := newBaseFS(ctx, name)
 	if err != nil {
@@ -589,7 +586,7 @@ func newDecoratedFS(ctx context.Context, name string, opts []MountOption) (types
 	}
 	fsys, err := getRegistrar().decorate(ctx, baseFS, opts)
 	if err != nil {
-		return nil, ufserrors.Join(ufserrors.NewPathError(mountOp, name, err), baseFS.Close())
+		return nil, ufserrors.Join(ufserrors.NewPathError(types.OpMount, name, err), baseFS.Close())
 	}
 	return fsys, nil
 }

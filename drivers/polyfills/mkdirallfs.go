@@ -16,7 +16,6 @@ package polyfills
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path"
 
@@ -53,7 +52,7 @@ func mkdirAll(fsys fs.FS, name string, perm fs.FileMode) error {
 	if cFS, ok := fsys.(types.MkdirFS); ok {
 		return mkdirAllFromMkdirFS(cFS, name, perm)
 	}
-	return ufserrors.NewUnimplemented(fsys, "mkdirall")
+	return ufserrors.NewUnimplemented(fsys, types.OpMkdirAll)
 }
 
 // mkdirAllFromMkdirFS emulates MkdirAll with an [types.MkdirFS] by recursing up
@@ -72,7 +71,7 @@ func mkdirAllFromMkdirFS(fsys types.MkdirFS, name string, perm fs.FileMode) erro
 				return err
 			}
 		} else if !stat.IsDir() {
-			return ufserrors.NewPathError("mkdir", name, fmt.Errorf("%q is not a directory", parent))
+			return underFileError(types.OpMkdir, name, parent)
 		}
 	}
 	return fsys.Mkdir(name, perm)

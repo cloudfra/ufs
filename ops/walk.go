@@ -46,11 +46,11 @@ type WalkArgs struct {
 func Walk(fsys fs.FS, dir string, args WalkArgs, f func(string) error) error {
 	adc, ok := fsys.(types.MountedArchiveDirFS)
 	return fs.WalkDir(fsys, dir, func(name string, d fs.DirEntry, err error) error {
-		if pathutil.IsCwd(name) {
-			return nil
-		}
 		if err != nil {
 			return err
+		}
+		if pathutil.IsCwd(name) {
+			return nil
 		}
 		if d.IsDir() {
 			if !args.IncludeMountedArchive && ok && adc.IsMountedArchiveDir(name) {

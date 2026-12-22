@@ -45,7 +45,7 @@ func localFSNormalizePath(name string) string {
 
 // validLocalPath extends validPath by also rejecting backslash paths on Windows,
 // since os.Root accepts them as separators but fs.FS requires forward slashes only.
-func validLocalPath(op, name string) error {
+func validLocalPath(op types.OpType, name string) error {
 	if err := pathutil.Validate(op, name); err != nil {
 		return err
 	}

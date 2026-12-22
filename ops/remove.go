@@ -27,7 +27,7 @@ import (
 func Remove(fsys fs.FS, name string) error {
 	r, ok := fsys.(types.RemoveFS)
 	if !ok {
-		return ufserrors.NewPathError("remove", name, fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrPermission)
 	}
 	return r.Remove(name)
 }

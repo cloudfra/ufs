@@ -44,7 +44,7 @@ import (
 // oldPath, or left mounted from a removed newPath, are unmounted and mounted
 // again when next opened.
 func (fsys *nestFS) Rename(oldPath, newPath string) error {
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	if fsys.closed.Load() {
@@ -52,10 +52,10 @@ func (fsys *nestFS) Rename(oldPath, newPath string) error {
 		// flags of other nests too, which is why closed is atomic. The
 		// authoritative checks are at the calls into the leaves' file
 		// systems below.
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, fs.ErrClosed)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fs.ErrClosed)
 	}
 	linkErr := func(err error) error {
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 
 	src, err := fsys.renameLevels(oldPath)

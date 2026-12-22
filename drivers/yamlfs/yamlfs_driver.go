@@ -81,7 +81,7 @@ func newYamlFS(_ context.Context, name string) (types.WriteFS, error) {
 	}
 	data, err := osutil.ReadFile(hostPath(uriPath))
 	if err != nil {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 	fsys, err := New(strings.TrimPrefix(uriPath, pathutil.UnixSeparator), data)
 	if err != nil {
@@ -99,16 +99,16 @@ func newYamlFS(_ context.Context, name string) (types.WriteFS, error) {
 func documentPath(name string) (string, error) {
 	u, err := url.Parse(name)
 	if err != nil {
-		return "", ufserrors.NewPathError("init", name, err)
+		return "", ufserrors.NewPathError(types.OpInit, name, err)
 	}
 	if u.Scheme != yamlFSScheme {
-		return "", ufserrors.NewPathError("init", name, fmt.Errorf("%q does not use the %s: scheme", name, yamlFSScheme))
+		return "", ufserrors.NewPathError(types.OpInit, name, fmt.Errorf("%q does not use the %s: scheme", name, yamlFSScheme))
 	}
 	if u.Host != "" {
-		return "", ufserrors.NewPathError("init", name, fmt.Errorf("%q names the host %q, want %s//<host path> with no host", name, u.Host, yamlFSPrefix))
+		return "", ufserrors.NewPathError(types.OpInit, name, fmt.Errorf("%q names the host %q, want %s//<host path> with no host", name, u.Host, yamlFSPrefix))
 	}
 	if u.Path == "" {
-		return "", ufserrors.NewPathError("init", name, fmt.Errorf("%q does not name a document path, want %s//<host path>", name, yamlFSPrefix))
+		return "", ufserrors.NewPathError(types.OpInit, name, fmt.Errorf("%q does not name a document path, want %s//<host path>", name, yamlFSPrefix))
 	}
 	return u.Path, nil
 }

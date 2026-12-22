@@ -20,20 +20,21 @@ package yamlfs
 import (
 	"bytes"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *yamlFS) ReadFile(name string) ([]byte, error) {
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	entry, err := fsys.lookup(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("readfile", name, err)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, err)
 	}
 	if entry.info.IsDir() {
-		return nil, ufserrors.NewPathError("readfile", name, errIsDir)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, errIsDir)
 	}
 	return bytes.Clone(entry.content), nil
 }

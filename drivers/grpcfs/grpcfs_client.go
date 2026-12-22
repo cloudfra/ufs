@@ -25,6 +25,7 @@ import (
 
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/proto"
 	"google.golang.org/grpc"
@@ -32,10 +33,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// types.FS and the optional interfaces in grpcfs_client_optional.go are what
-// this file system answers, each method one rpc of the service (OpenFile is
-// built from Open and Create).
-var _ types.WriteFS = (*grpcFS)(nil)
+// types.FS and the optional interfaces in the grpcfs_client_<method>.go files
+// beside this one are what this file system answers, each method one rpc of
+// the service (OpenFile is built from Open and Create).
+var _ types.FS = (*grpcFS)(nil)
 
 const (
 	// grpcScheme is the scheme of a file system reached through the FS service
@@ -117,7 +118,7 @@ func New(ctx context.Context, name string) (types.WriteFS, error) {
 	}
 	conn, err := grpc.NewClient(address, append(DialOptions(), grpc.WithTransportCredentials(creds))...)
 	if err != nil {
-		return nil, ufserrors.NewPathError("init", name, err)
+		return nil, ufserrors.NewPathError(types.OpInit, name, err)
 	}
 	return newGrpcFS(ctx, proto.NewFSClient(conn), conn, address, scheme), nil
 }
@@ -143,17 +144,17 @@ func NewWithClient(ctx context.Context, client proto.FSClient, name string) (typ
 func parseGrpcURI(name string) (address, scheme string, err error) {
 	uri, err := url.Parse(name)
 	if err != nil {
-		return "", "", ufserrors.NewPathError("init", name, err)
+		return "", "", ufserrors.NewPathError(types.OpInit, name, err)
 	}
 	if uri.Scheme != grpcScheme && uri.Scheme != grpcsScheme {
-		return "", "", ufserrors.NewPathError("init", name,
+		return "", "", ufserrors.NewPathError(types.OpInit, name,
 			fmt.Errorf("%q is not a %s:// or %s:// address", name, grpcScheme, grpcsScheme))
 	}
 	if uri.Host == "" {
-		return "", "", ufserrors.NewPathError("init", name, fmt.Errorf("%q names no host to connect to", name))
+		return "", "", ufserrors.NewPathError(types.OpInit, name, fmt.Errorf("%q names no host to connect to", name))
 	}
 	if uri.Path != "" && uri.Path != "/" {
-		return "", "", ufserrors.NewPathError("init", name,
+		return "", "", ufserrors.NewPathError(types.OpInit, name,
 			fmt.Errorf("%q names the path %q inside the file system, which a %s:// address does not do: mount the subtree instead",
 				name, uri.Path, uri.Scheme))
 	}
@@ -191,7 +192,7 @@ func newGrpcFS(ctx context.Context, client proto.FSClient, conn *grpc.ClientConn
 // closed, or nil when it can. A file system that gave its connection up has no
 // way to answer anything else, so every method that reaches the server asks here
 // rather than letting the transport report a connection that is gone.
-func (fsys *grpcFS) closedErr(op, name string) error {
+func (fsys *grpcFS) closedErr(op types.OpType, name string) error {
 	if fsys.closed.Load() {
 		return ufserrors.NewPathError(op, name, fs.ErrClosed)
 	}
@@ -214,5 +215,20 @@ func (fsys *grpcFS) Close() error {
 // what the server holds for every client of it, which is why the decision is
 // left to the process that runs the server.
 func (fsys *grpcFS) Release() error {
+	return nil
+}
+
+// pathCall validates name, refuses a closed file system, and runs one rpc
+// whose error is reported as a *fs.PathError for name.
+func (fsys *grpcFS) pathCall(op types.OpType, name string, call func() error) error {
+	if err := fsys.closedErr(op, name); err != nil {
+		return err
+	}
+	if err := pathutil.Validate(op, name); err != nil {
+		return err
+	}
+	if err := call(); err != nil {
+		return pathError(op, name, err)
+	}
 	return nil
 }

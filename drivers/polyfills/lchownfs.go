@@ -22,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const lchownOp = "lchown"
-
 // Lchown sets the owner and group of the node at name to uid and gid, and when
 // name is a symbolic link changes the link itself rather than the node it
 // points at, keeping the contract of [types.LchownFS].
@@ -36,9 +34,9 @@ func Lchown(fsys fs.FS, name string, uid int, gid int) error {
 	if cFS, ok := fsys.(types.LchownFS); ok {
 		return cFS.Lchown(name, uid, gid)
 	}
-	if err := pathutil.ValidateFileName(lchownOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpLchown, name); err != nil {
 		return err
 	}
 	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	return ufserrors.NewUnimplemented(fsys, lchownOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpLchown)
 }

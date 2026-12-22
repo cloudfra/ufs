@@ -44,9 +44,24 @@ func TestBatchCreate(t *testing.T) {
 		wantPerms  map[string]fs.FileMode
 		wantDirs   []string
 		wantMkdirs []string
-		wantOpens  int
-		wantCloses int
-		wantBatch  [][]string
+		// wantMkdirAlls are the MkdirAll calls the emulation is allowed to
+		// make, which is not every parent its files sit in.
+		wantMkdirAlls []string
+		wantOpens     int
+		wantCloses    int
+		wantChmods    int
+		wantBatch     [][]string
+
+		// statErrOn and statPermOn are the two ways a handle can answer the
+		// mode question badly: not at all, and with something its own file
+		// system did not set.
+		statErrOn  string
+		statPermOn string
+		statPerm   fs.FileMode
+
+		// mkdirAllExisting makes the fake's MkdirAll fail for a directory that
+		// is already there, as a strict one does.
+		mkdirAllExisting bool
 	}{
 		{
 			name:      "native BatchCreateFS wins over the emulation",
@@ -68,7 +83,7 @@ func TestBatchCreate(t *testing.T) {
 			wantCloses: 2,
 		},
 		{
-			name:       "emulated from CreateFileFS, which ignores Perm",
+			name:       "emulated from CreateFileFS without ChmodFS, which keeps the mode Create gave",
 			wrap:       func(s *store) fs.FS { return createFS{s} },
 			seed:       func(s *store) { s.seedDir("d") },
 			files:      twoFiles,
@@ -77,6 +92,134 @@ func TestBatchCreate(t *testing.T) {
 			wantDirs:   []string{"d"},
 			wantOpens:  2,
 			wantCloses: 2,
+		},
+		{
+			// Create takes no mode, so the Chmod does: the batch's bits
+			// arrive after the write.
+			name:       "emulated from CreateFileFS and ChmodFS, which sets the mode afterwards",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			seed:       func(s *store) { s.seedDir("d") },
+			files:      twoFiles,
+			wantFiles:  map[string]string{"a": "alpha", "d/b": "beta"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm, "d/b": filePerm},
+			wantDirs:   []string{"d"},
+			wantOpens:  2,
+			wantCloses: 2,
+			wantChmods: 2,
+		},
+		{
+			// Create leaves the mode of a file that already exists where it
+			// is, so a Chmod would ask for the mode the file has already.
+			name:       "the Chmod path leaves a file that already has the mode alone",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			seed:       func(s *store) { s.seedFile("a", "content that is longer than the new data") },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("new"), Perm: filePerm}},
+			wantFiles:  map[string]string{"a": "new"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm},
+			wantOpens:  1,
+			wantCloses: 1,
+		},
+		{
+			name:       "the Chmod path asks 0o600 for a file that names no mode",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("alpha")}},
+			wantFiles:  map[string]string{"a": "alpha"},
+			wantPerms:  map[string]fs.FileMode{"a": 0o600},
+			wantOpens:  1,
+			wantCloses: 1,
+			wantChmods: 1,
+		},
+		{
+			name:       "the OpenFile path asks 0o600 for a file that names no mode",
+			wrap:       func(s *store) fs.FS { return openFileFS{s} },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("alpha")}},
+			wantFiles:  map[string]string{"a": "alpha"},
+			wantPerms:  map[string]fs.FileMode{"a": 0o600},
+			wantOpens:  1,
+			wantCloses: 1,
+		},
+		{
+			// OpenFile answers the mode as it opens the file, so a Chmod is
+			// left for nothing to make up. The same two files on the Create
+			// path above cost a Chmod each.
+			name:       "a file system with both OpenFile and Create is written through OpenFile",
+			wrap:       func(s *store) fs.FS { return openFileCreateChmodFS{s} },
+			seed:       func(s *store) { s.seedDir("d") },
+			files:      twoFiles,
+			wantFiles:  map[string]string{"a": "alpha", "d/b": "beta"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm, "d/b": filePerm},
+			wantDirs:   []string{"d"},
+			wantOpens:  2,
+			wantCloses: 2,
+		},
+		{
+			// OpenFile's mode reaches only a file it creates, so the batch's
+			// mode is asked for afterwards for a file that was already there.
+			name:       "the OpenFile path sets the asked mode on a file that already exists",
+			wrap:       func(s *store) fs.FS { return openFileChmodFS{s} },
+			seed:       func(s *store) { s.seedFile("a", "content that is longer than the new data") },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("new"), Perm: 0o600}},
+			wantFiles:  map[string]string{"a": "new"},
+			wantPerms:  map[string]fs.FileMode{"a": 0o600},
+			wantOpens:  1,
+			wantCloses: 1,
+			wantChmods: 1,
+		},
+		{
+			name:       "the OpenFile path leaves an existing file that already has the asked mode alone",
+			wrap:       func(s *store) fs.FS { return openFileChmodFS{s} },
+			seed:       func(s *store) { s.seedFile("a", "content that is longer than the new data") },
+			files:      []types.BatchFile{{Name: "a", Data: []byte("new"), Perm: filePerm}},
+			wantFiles:  map[string]string{"a": "new"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm},
+			wantOpens:  1,
+			wantCloses: 1,
+		},
+		{
+			// A handle that will not say what mode the file has is treated as
+			// needing the Chmod, which is what the emulation did before it
+			// asked the handle.
+			name:       "a handle that will not report its mode is given the Chmod",
+			wrap:       func(s *store) fs.FS { return createChmodFS{s} },
+			statErrOn:  "a",
+			files:      []types.BatchFile{{Name: "a", Data: []byte("alpha"), Perm: filePerm}},
+			wantFiles:  map[string]string{"a": "alpha"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm},
+			wantOpens:  1,
+			wantCloses: 1,
+			wantChmods: 1,
+		},
+		{
+			// The mode is read from the handle rather than asked for again, so
+			// a handle that reports a mode its file system did not set is
+			// believed: the emulation does not second-guess the file system
+			// it is writing into, and a file whose mode is wrong is one that
+			// file system reported as right.
+			name:       "a handle reporting a mode its file system did not set is believed",
+			wrap:       func(s *store) fs.FS { return openFileChmodFS{s} },
+			seed:       func(s *store) { s.seedFile("a", "content that is longer than the new data") },
+			statPermOn: "a",
+			statPerm:   0o600,
+			files:      []types.BatchFile{{Name: "a", Data: []byte("new"), Perm: 0o600}},
+			wantFiles:  map[string]string{"a": "new"},
+			wantPerms:  map[string]fs.FileMode{"a": filePerm},
+			wantOpens:  1,
+			wantCloses: 1,
+		},
+		{
+			// The parent is asked for only when it is missing, so a file system
+			// whose MkdirAll refuses a directory that is already there still
+			// gets its batch written.
+			name:             "a MkdirAll that fails on an existing parent is not asked",
+			wrap:             func(s *store) fs.FS { return openFileMkdirAllFS{s} },
+			seed:             func(s *store) { s.seedDir("d") },
+			mkdirAllExisting: true,
+			files:            []types.BatchFile{{Name: "d/b", Data: []byte("beta"), Perm: filePerm}},
+			wantFiles:        map[string]string{"d/b": "beta"},
+			wantPerms:        map[string]fs.FileMode{"d/b": filePerm},
+			wantDirs:         []string{"d"},
+			wantOpens:        1,
+			wantCloses:       1,
 		},
 		{
 			// A missing O_CREATE or O_TRUNC in the emulated flags shows up
@@ -99,14 +242,15 @@ func TestBatchCreate(t *testing.T) {
 			wantCloses: 0,
 		},
 		{
-			name:       "a missing parent is created",
-			wrap:       func(s *store) fs.FS { return openFileMkdirAllFS{s} },
-			files:      []types.BatchFile{{Name: "d/b", Data: []byte("beta"), Perm: filePerm}},
-			wantFiles:  map[string]string{"d/b": "beta"},
-			wantPerms:  map[string]fs.FileMode{"d/b": filePerm},
-			wantDirs:   []string{"d"},
-			wantOpens:  1,
-			wantCloses: 1,
+			name:          "a missing parent is created",
+			wrap:          func(s *store) fs.FS { return openFileMkdirAllFS{s} },
+			files:         []types.BatchFile{{Name: "d/b", Data: []byte("beta"), Perm: filePerm}},
+			wantFiles:     map[string]string{"d/b": "beta"},
+			wantPerms:     map[string]fs.FileMode{"d/b": filePerm},
+			wantDirs:      []string{"d"},
+			wantMkdirAlls: []string{"d"},
+			wantOpens:     1,
+			wantCloses:    1,
 		},
 		{
 			name:       "a deep missing parent chain is created top down",
@@ -233,6 +377,10 @@ func TestBatchCreate(t *testing.T) {
 			}
 			s.shortWriteOn = tc.shortWrite
 			s.writeErrOn = tc.writeErr
+			s.statErrOn = tc.statErrOn
+			s.statPermOn = tc.statPermOn
+			s.statPerm = tc.statPerm
+			s.mkdirAllErrOnExisting = tc.mkdirAllExisting
 			err := BatchCreate(tc.wrap(s), tc.files)
 			checkWantErr(t, "BatchCreate", err, tc.wantErr)
 
@@ -260,11 +408,17 @@ func TestBatchCreate(t *testing.T) {
 			if !reflect.DeepEqual(s.mkdirCalls, tc.wantMkdirs) {
 				t.Errorf("BatchCreate() called Mkdir %v, want %v", s.mkdirCalls, tc.wantMkdirs)
 			}
+			if !reflect.DeepEqual(s.mkdirAllCalls, tc.wantMkdirAlls) {
+				t.Errorf("BatchCreate() called MkdirAll %v, want %v", s.mkdirAllCalls, tc.wantMkdirAlls)
+			}
 			if s.openCalls != tc.wantOpens {
 				t.Errorf("BatchCreate() opened %d handles, want %d", s.openCalls, tc.wantOpens)
 			}
 			if s.closeCalls != tc.wantCloses {
 				t.Errorf("BatchCreate() closed %d handles, want %d", s.closeCalls, tc.wantCloses)
+			}
+			if s.chmodCalls != tc.wantChmods {
+				t.Errorf("BatchCreate() called Chmod %d times, want %d", s.chmodCalls, tc.wantChmods)
 			}
 		})
 	}

@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"sync"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -85,7 +86,7 @@ func (f *File) Read(p []byte) (int, error) {
 func (f *File) Write(p []byte) (int, error) {
 	w, ok := f.f.(io.Writer)
 	if !ok {
-		return 0, ufserrors.NewPathError("write", f.name(), fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name(), fs.ErrPermission)
 	}
 	f.mu.Lock()
 	n, err := w.Write(p)
@@ -99,7 +100,7 @@ func (f *File) Write(p []byte) (int, error) {
 func (f *File) Seek(offset int64, whence int) (int64, error) {
 	s, ok := f.f.(io.Seeker)
 	if !ok {
-		return 0, ufserrors.NewPathError("seek", f.name(), errors.ErrUnsupported)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name(), errors.ErrUnsupported)
 	}
 	f.mu.Lock()
 	pos, err := s.Seek(offset, whence)
@@ -132,7 +133,7 @@ func (f *File) readAtLocked(p []byte, off int64) (int, error) {
 		// Without a seek the cursor is the only place a read can start, so a
 		// read there continues the handle and moves its cursor along.
 		if off != f.pos {
-			return 0, ufserrors.NewPathError("read", f.nameLocked(), errors.ErrUnsupported)
+			return 0, ufserrors.NewPathError(types.OpRead, f.nameLocked(), errors.ErrUnsupported)
 		}
 		n, err := readFull(f.f, p)
 		f.pos += int64(n)
@@ -165,7 +166,7 @@ func (f *File) WriteAt(p []byte, off int64) (int, error) {
 	}
 	w, ok := f.f.(io.Writer)
 	if !ok {
-		return 0, ufserrors.NewPathError("write", f.name(), fs.ErrPermission)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name(), fs.ErrPermission)
 	}
 
 	f.mu.Lock()
@@ -177,7 +178,7 @@ func (f *File) WriteAt(p []byte, off int64) (int, error) {
 func (f *File) writeAtLocked(w io.Writer, p []byte, off int64) (int, error) {
 	inOrder := func() (int, error) {
 		if off != f.pos {
-			return 0, ufserrors.NewPathError("write", f.nameLocked(), errors.ErrUnsupported)
+			return 0, ufserrors.NewPathError(types.OpWrite, f.nameLocked(), errors.ErrUnsupported)
 		}
 		n, err := w.Write(p)
 		f.pos += int64(n)
@@ -205,12 +206,42 @@ func (f *File) writeAtLocked(w io.Writer, p []byte, off int64) (int, error) {
 	return n, err
 }
 
+// Truncate changes the size of the file to size without moving the shared
+// cursor, as [os.File.Truncate] does. It runs alone, because a transfer that
+// overlaps it could land on either side of the new end. A handle that cannot
+// be truncated reports an error matching [errors.ErrUnsupported].
+func (f *File) Truncate(size int64) error {
+	t, ok := f.f.(interface{ Truncate(size int64) error })
+	if !ok {
+		return ufserrors.NewPathError(types.OpTruncate, f.name(), errors.ErrUnsupported)
+	}
+	f.mu.Lock()
+	err := t.Truncate(size)
+	f.mu.Unlock()
+	return err
+}
+
+// Sync commits what was written through the handle to stable storage, as
+// [os.File.Sync] does. It runs alone, so that a write still in progress is
+// either in the commit or after it. A handle that has nothing to commit it
+// with reports an error matching [errors.ErrUnsupported].
+func (f *File) Sync() error {
+	s, ok := f.f.(interface{ Sync() error })
+	if !ok {
+		return ufserrors.NewPathError(types.OpSync, f.name(), errors.ErrUnsupported)
+	}
+	f.mu.Lock()
+	err := s.Sync()
+	f.mu.Unlock()
+	return err
+}
+
 // ReadDir reads the next n entries of a directory from the shared cursor. A
 // handle that is not a directory reports an error matching [fs.ErrInvalid].
 func (f *File) ReadDir(n int) ([]fs.DirEntry, error) {
 	d, ok := f.f.(fs.ReadDirFile)
 	if !ok {
-		return nil, ufserrors.NewPathError("readdir", f.name(), fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDir, f.name(), fs.ErrInvalid)
 	}
 	f.mu.Lock()
 	entries, err := d.ReadDir(n)

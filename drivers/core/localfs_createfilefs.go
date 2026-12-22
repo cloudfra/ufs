@@ -21,7 +21,7 @@ import (
 )
 
 func (fsys *localFS) Create(name string) (types.File, error) {
-	if err := validLocalPath("create", name); err != nil {
+	if err := validLocalPath(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	return fsys.osFS.Create(name)

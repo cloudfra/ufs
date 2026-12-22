@@ -26,8 +26,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const renameOp = "rename"
-
 // Rename moves the file or directory at oldPath to newPath within fsys, as
 // described by [types.RenameFS]. It calls fsys.Rename when fsys implements
 // [types.RenameFS]. Otherwise it copies oldPath to newPath and then removes
@@ -38,7 +36,7 @@ func Rename(fsys types.WriteFS, oldPath, newPath string) error {
 	if r, ok := fsys.(types.RenameFS); ok {
 		return r.Rename(oldPath, newPath)
 	}
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	return RenameByCopy(fsys, oldPath, fsys, newPath)
@@ -54,25 +52,25 @@ func Rename(fsys types.WriteFS, oldPath, newPath string) error {
 func RenameByCopy(src types.WriteFS, oldPath string, dst types.WriteFS, newPath string) error {
 	info, err := src.Lstat(oldPath)
 	if err != nil {
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 	if _, err := dst.Lstat(newPath); err == nil {
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, fs.ErrExist)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 
 	if err := copyTree(src, oldPath, dst, newPath, info); err != nil {
-		return ufserrors.Join(ufserrors.NewLinkError(renameOp, oldPath, newPath, err), dst.RemoveAll(newPath))
+		return ufserrors.Join(ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err), dst.RemoveAll(newPath))
 	}
 	if info.IsDir() {
 		if err := src.RemoveAll(oldPath); err != nil {
-			return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+			return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 		}
 		return nil
 	}
 	if err := src.Remove(oldPath); err != nil {
-		return ufserrors.Join(ufserrors.NewLinkError(renameOp, oldPath, newPath, err), dst.Remove(newPath))
+		return ufserrors.Join(ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err), dst.Remove(newPath))
 	}
 	return nil
 }
@@ -102,7 +100,7 @@ func copyTree(src types.WriteFS, oldPath string, dst types.WriteFS, newPath stri
 		}
 		return nil
 	default:
-		return ufserrors.NewPathError(renameOp, oldPath, fmt.Errorf("cannot copy a file of type %s, %w", info.Mode().Type(), errors.ErrUnsupported))
+		return ufserrors.NewPathError(types.OpRename, oldPath, fmt.Errorf("cannot copy a file of type %s, %w", info.Mode().Type(), errors.ErrUnsupported))
 	}
 }
 

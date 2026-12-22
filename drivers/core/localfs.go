@@ -16,6 +16,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,15 +50,16 @@ func init() {
 type localFSInterface interface {
 	types.WriteFS
 	fs.GlobFS
-	ufs.AbsPathGetter
+	types.ExternalPathGetFS
 }
 
 type localFS struct {
 	osFS *os.Root
+	opts localFSOptions
 }
 
 func (fsys *localFS) Open(name string) (fs.File, error) {
-	if err := validLocalPath("open", name); err != nil {
+	if err := validLocalPath(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	f, err := fsys.osFS.Open(name)
@@ -86,6 +88,10 @@ func MakeLocalFS(name string) (types.WriteFS, error) {
 }
 
 func makeLocalFS(name string) (*localFS, error) {
+	name, opts, err := parseLocalFSOptions(name)
+	if err != nil {
+		return nil, fmt.Errorf("invalid file URI %q, %w", name, err)
+	}
 	name = localFSNormalizePath(name)
 	absPath, err := filepath.Abs(name)
 	if err != nil {
@@ -97,6 +103,7 @@ func makeLocalFS(name string) (*localFS, error) {
 	}
 	return &localFS{
 		osFS: osFS,
+		opts: opts,
 	}, nil
 }
 

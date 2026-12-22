@@ -50,6 +50,10 @@ func runHostOp(op string, args []string) error {
 		return osutil.Rename(args[0], args[1])
 	case op == "remove" && len(args) == 1:
 		return osutil.Remove(args[0])
+	case op == "write" && len(args) == 2:
+		return osutil.WriteFile(args[0], []byte(args[1]))
+	case op == "mkdir" && len(args) == 1:
+		return osutil.Mkdir(args[0])
 	}
 	return fmt.Errorf("unknown host op %q %q", op, args)
 }
@@ -79,4 +83,15 @@ func hostRename(ctx context.Context, oldPath, newPath string) error {
 // hostRemove removes name from a separate process; see hostOp.
 func hostRemove(ctx context.Context, name string) error {
 	return hostOp(ctx, "remove", name)
+}
+
+// hostWriteFile writes content to name, creating or truncating it, from a
+// separate process; see hostOp.
+func hostWriteFile(ctx context.Context, name string, content string) error {
+	return hostOp(ctx, "write", name, content)
+}
+
+// hostMkdir creates the directory name from a separate process; see hostOp.
+func hostMkdir(ctx context.Context, name string) error {
+	return hostOp(ctx, "mkdir", name)
 }

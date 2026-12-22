@@ -46,11 +46,10 @@ var _ types.WriteFileFS = (*memFS)(nil)
 // is safe for concurrent operations, so the map needs it either way, and
 // holding it across the lookup and the swap is what makes the write one step.
 func (fsys *memFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	const op = "writefile"
 	if fsys.isClosed() {
-		return ufserrors.NewPathError(op, name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpWriteFile, name, fs.ErrClosed)
 	}
-	if err := pathutil.ValidateFileName(op, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	content := bytes.Clone(data)
@@ -61,7 +60,7 @@ func (fsys *memFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
 	node, existed := fsys.nodes[name]
 	switch {
 	case existed && node.isDir:
-		return ufserrors.NewPathError(op, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
+		return ufserrors.NewPathError(types.OpWriteFile, name, fmt.Errorf("is a directory: %w", fs.ErrInvalid))
 	case existed:
 		node.content = content
 		node.modTime = now
@@ -73,11 +72,11 @@ func (fsys *memFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
 				// A level above dir may be a file rather than missing, which
 				// is the more useful answer when it is.
 				if err := fsys.checkDirsLocked(dir); err != nil {
-					return ufserrors.NewPathError(op, name, err)
+					return ufserrors.NewPathError(types.OpWriteFile, name, err)
 				}
-				return ufserrors.NewPathError(op, name, fmt.Errorf("parent %q: %w", dir, fs.ErrNotExist))
+				return ufserrors.NewPathError(types.OpWriteFile, name, fmt.Errorf("parent %q: %w", dir, fs.ErrNotExist))
 			case !parent.isDir:
-				return ufserrors.NewPathError(op, name, fmt.Errorf("%q is not a directory: %w", dir, fs.ErrExist))
+				return ufserrors.NewPathError(types.OpWriteFile, name, fmt.Errorf("%q is not a directory: %w", dir, fs.ErrExist))
 			}
 		}
 		fsys.nodes[name] = &memNode{name: path.Base(name), content: content, mode: perm, modTime: now}

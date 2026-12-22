@@ -266,37 +266,37 @@ func Constructor(t *testing.T, _ Args, createFSFunc func(t *testing.T) types.Rea
 func InvalidPathsForReadFS(t *testing.T, _ Args, createFS func(*testing.T) types.ReadFS) {
 	tests := []struct {
 		name   string
-		wantOp string
+		wantOp types.OpType
 		op     func(fsys types.ReadFS, path string) error
 	}{
 		{
 			name:   "Open",
-			wantOp: "open",
+			wantOp: types.OpOpen,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Open(path); return err },
 		},
 		{
 			name:   "Stat",
-			wantOp: "stat",
+			wantOp: types.OpStat,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Stat(path); return err },
 		},
 		{
 			name:   "Lstat",
-			wantOp: "lstat",
+			wantOp: types.OpLstat,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.Lstat(path); return err },
 		},
 		{
 			name:   "ReadFile",
-			wantOp: "readfile",
+			wantOp: types.OpReadFile,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadFile(path); return err },
 		},
 		{
 			name:   "ReadDir",
-			wantOp: "readdir",
+			wantOp: types.OpReadDir,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadDir(path); return err },
 		},
 		{
 			name:   "ReadLink",
-			wantOp: "readlink",
+			wantOp: types.OpReadLink,
 			op:     func(fsys types.ReadFS, path string) error { _, err := fsys.ReadLink(path); return err },
 		},
 	}
@@ -318,25 +318,6 @@ func InvalidPathsForReadFS(t *testing.T, _ Args, createFS func(*testing.T) types
 				})
 			}
 		})
-	}
-}
-
-func assertDirFileTreeUnchanged(t *testing.T, fsys types.ReadFS) {
-	t.Helper()
-	for _, name := range []string{pathutil.CwdPath, "dir", "dir/sub"} {
-		if info, err := fsys.Stat(name); err != nil || !info.IsDir() {
-			t.Errorf("Stat(%q) = (%v, %v), want a directory", name, info, err)
-		}
-	}
-	if got, err := fsys.ReadFile("dir/file"); err != nil || string(got) != "content" {
-		t.Errorf("ReadFile(dir/file) = (%q, %v), want (%q, nil)", got, err, "content")
-	}
-	// Nothing may exist under the regular file. localFS reports ENOTDIR here
-	// rather than fs.ErrNotExist, so only the absence of an entry is checked.
-	for _, name := range []string{"dir/file/x", "dir/file/x/y"} {
-		if info, err := fsys.Stat(name); err == nil {
-			t.Errorf("Stat(%q) = (%v, nil), want an error", name, info)
-		}
 	}
 }
 

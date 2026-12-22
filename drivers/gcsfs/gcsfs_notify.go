@@ -47,22 +47,22 @@ var _ types.Watcher = (*gcsFS)(nil)
 // and baseDir, which stay exactly as constructed, so it never reaches the
 // storage client that Close gives up.
 func (fsys *gcsFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
-	if err := pathutil.Validate("watch", name); err != nil {
+	if err := pathutil.Validate(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 	if fsys.subscription == "" {
-		return nil, ufserrors.NewPathError("watch", name, fmt.Errorf("gcsFS has no pubsub subscription configured; pass ufs.subscription=projects/PROJECT/subscriptions/NAME as a query parameter: %w", fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fmt.Errorf("gcsFS has no pubsub subscription configured; pass ufs.subscription=projects/PROJECT/subscriptions/NAME as a query parameter: %w", fs.ErrInvalid))
 	}
 
 	parts := strings.SplitN(strings.TrimPrefix(fsys.subscription, "projects/"), "/subscriptions/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, ufserrors.NewPathError("watch", name, fmt.Errorf("invalid subscription %q; expected projects/PROJECT/subscriptions/NAME: %w", fsys.subscription, fs.ErrInvalid))
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fmt.Errorf("invalid subscription %q; expected projects/PROJECT/subscriptions/NAME: %w", fsys.subscription, fs.ErrInvalid))
 	}
 	projectID := parts[0]
 
 	psClient, err := pubsub.NewClient(ctx, projectID, fsys.psClientOpts...)
 	if err != nil {
-		return nil, ufserrors.NewPathError("watch", name, err)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, err)
 	}
 
 	var watchPrefix string

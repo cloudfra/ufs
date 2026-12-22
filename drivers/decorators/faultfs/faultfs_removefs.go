@@ -17,8 +17,12 @@ package faultfs
 // Remove is the [types.RemoveFS] half of [types.WriteFS], faulted and then
 // delegated to the wrapped file system.
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *faultFS) Remove(name string) error {
-	if err := fsys.maybeInjectFault("remove", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpRemove, name); err != nil {
 		return err
 	}
 	return fsys.inner.Remove(name)

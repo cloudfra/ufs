@@ -26,8 +26,8 @@ import (
 )
 
 func (fsys *archiveFS) Create(name string) (types.File, error) {
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
-	return nil, ufserrors.NewPathError("create", name, fmt.Errorf("archiveFS mounts are read-only, cannot create file, %q, %w", name, fs.ErrPermission))
+	return nil, ufserrors.NewPathError(types.OpCreate, name, fmt.Errorf("archiveFS mounts are read-only, cannot create file, %q, %w", name, fs.ErrPermission))
 }

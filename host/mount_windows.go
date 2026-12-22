@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ import (
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/pathutil"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/ops"
 )
 
@@ -46,7 +48,9 @@ const (
 	hresultOK           = 0          // S_OK
 	hresultFileNotFound = 0x80070002 // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 	hresultAccessDenied = 0x80070005 // HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED)
+	hresultNotSupported = 0x80070032 // HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)
 	hresultFileExists   = 0x80070050 // HRESULT_FROM_WIN32(ERROR_FILE_EXISTS)
+	hresultDirNotEmpty  = 0x80070091 // HRESULT_FROM_WIN32(ERROR_DIR_NOT_EMPTY)
 	hresultOutOfMemory  = 0x8007000E // HRESULT_FROM_WIN32(ERROR_OUTOFMEMORY)
 	hresultFail         = 0x80004005 // E_FAIL
 )
@@ -59,8 +63,12 @@ func hresultName(hr uintptr) string {
 		return "FILE_NOT_FOUND"
 	case hresultAccessDenied:
 		return "ACCESS_DENIED"
+	case hresultNotSupported:
+		return "NOT_SUPPORTED"
 	case hresultFileExists:
 		return "FILE_EXISTS"
+	case hresultDirNotEmpty:
+		return "DIR_NOT_EMPTY"
 	case hresultOutOfMemory:
 		return "OUT_OF_MEMORY"
 	case hresultFail:
@@ -146,10 +154,18 @@ func projfsHRESULT(err error) uintptr {
 	}
 	var hr uintptr
 	var perr *projfsError
+	var errno windows.Errno
 	switch {
 	case errors.As(err, &perr):
 		// Pass a failed ProjFS call's own HRESULT back to ProjFS.
 		hr = uintptr(perr.hresult)
+	case errors.As(err, &errno) && errno != 0:
+		// A Win32 error from the backing file system, such as the local
+		// disk, says more than the fs error it matches: ERROR_PATH_NOT_FOUND
+		// is fs.ErrNotExist too, and ERROR_DIR_NOT_EMPTY matches none.
+		hr = uintptr(hresultFromWin32(uint32(errno)))
+	case errors.Is(err, ufserrors.ErrDirNotEmpty):
+		hr = hresultDirNotEmpty
 	case errors.Is(err, fs.ErrNotExist):
 		hr = hresultFileNotFound
 	case errors.Is(err, fs.ErrPermission):
@@ -178,7 +194,11 @@ type projfsEnumSession struct {
 
 // projfsMountServer implements MountServer using ProjFS.
 type projfsMountServer struct {
-	fsys         types.ReadFS
+	fsys types.ReadFS
+	// wfs is fsys when it is writable and nil otherwise. A writable mount
+	// passes the changes made on the host on to it (see notificationMask).
+	wfs          types.WriteFS
+	mountPath    string
 	nsCtx        uintptr // PRJ_NAMESPACE_VIRTUALIZATION_CONTEXT
 	id           uintptr // instance context, see projfsServers
 	enumSessions sync.Map
@@ -189,47 +209,41 @@ type projfsMountServer struct {
 	// GetFileData names a file by its path when its placeholder was created,
 	// even after a rename, so every file placeholder carries an ID in its
 	// ContentID and files maps that ID to the file's current path in fsys.
-	filesMu    sync.Mutex
-	files      map[uint64]string
-	lastFileID uint64
-}
+	files placeholderFiles
 
-// addFile returns the ID of a new file placeholder for path p.
-func (s *projfsMountServer) addFile(p string) uint64 {
-	s.filesMu.Lock()
-	defer s.filesMu.Unlock()
-	s.lastFileID++
-	s.files[s.lastFileID] = p
-	return s.lastFileID
+	// writeMu serializes passing new and modified files on to wfs: ProjFS
+	// notifies on its own thread pool, so the closes of two handles that
+	// modified one file could otherwise copy into it at once and leave the
+	// older content last.
+	writeMu sync.Mutex
 }
 
 // filePath returns the current path of the file placeholder that ProjFS
 // asks for data for, or its FilePathName when it carries no known ID.
 func (s *projfsMountServer) filePath(callbackData *prjCallbackData) string {
 	if v := callbackData.VersionInfo; v != nil {
-		if id := binary.LittleEndian.Uint64(v.ContentID[:]); id != 0 {
-			s.filesMu.Lock()
-			p, ok := s.files[id]
-			s.filesMu.Unlock()
-			if ok {
-				return p
-			}
+		if p, ok := s.files.path(binary.LittleEndian.Uint64(v.ContentID[:])); ok {
+			return p
 		}
 	}
 	return projfsPath(callbackData.FilePathName)
 }
 
-// renameFiles moves the file placeholders at or below oldPath to newPath.
-func (s *projfsMountServer) renameFiles(oldPath, newPath string) {
-	s.filesMu.Lock()
-	defer s.filesMu.Unlock()
-	for id, p := range s.files {
-		if p == oldPath {
-			s.files[id] = newPath
-		} else if rest, ok := strings.CutPrefix(p, oldPath+"/"); ok {
-			s.files[id] = newPath + "/" + rest
-		}
+// notificationMask returns the notifications the mount registers for. A
+// read-only mount denies every change it is asked about before it happens:
+// deletes, renames, hard links and writes to projected files. ProjFS has no
+// notification before a file or directory is created, so on a read-only
+// mount those still happen on the host alone. A writable mount passes
+// deletes, renames, new files and directories and written file content on
+// to the mounted file system.
+func notificationMask(writable bool) uint32 {
+	// Hard links are refused either way: the second name would only exist
+	// on the host, and written content is passed on under one name only.
+	mask := uint32(prjNotifyPreDelete | prjNotifyPreRename | prjNotifyPreSetHardlink)
+	if !writable {
+		return mask | prjNotifyFilePreConvertToFull
 	}
+	return mask | prjNotifyNewFileCreated | prjNotifyFileOverwritten | prjNotifyFileHandleClosedFileModified
 }
 
 var (
@@ -358,7 +372,7 @@ func getDirEnumCB(callbackData *prjCallbackData, enumerationID *windows.GUID, se
 	skippedFilter := 0
 	for session.index < len(session.entries) {
 		e := session.entries[session.index]
-		info, err := e.Info()
+		info, err := projectedInfo(s.fsys, session.path, e)
 		if err != nil {
 			slog.Warn("projfs: GetDirEnum entry Info() failed", "name", e.Name(), "error", err)
 			session.index++
@@ -467,7 +481,7 @@ func getPlaceholderCB(callbackData *prjCallbackData) uintptr {
 		info.FileBasicInfo.FileAttributes = 0x10 // FILE_ATTRIBUTE_DIRECTORY
 	} else {
 		info.FileBasicInfo.FileAttributes = 0x80 // FILE_ATTRIBUTE_NORMAL
-		binary.LittleEndian.PutUint64(info.VersionInfo.ContentID[:], s.addFile(p))
+		binary.LittleEndian.PutUint64(info.VersionInfo.ContentID[:], s.files.add(p))
 	}
 
 	slog.Debug("projfs: GetPlaceholder writing placeholder",
@@ -605,33 +619,49 @@ func notificationCB(callbackData *prjCallbackData, isDirectory uint8, notificati
 		"destinationFileName", destName,
 	)...)
 
-	switch notification {
-	case prjNotificationPreRename:
-		s := serverFromContext(callbackData)
-		if s == nil {
-			return hresultFail
-		}
-		hr := s.preRename(callbackData.FilePathName, destinationFileName)
-		slog.Info("projfs: Notification rename",
-			"path", projfsPath(callbackData.FilePathName),
-			"destinationFileName", destName,
-			"result", hresultName(hr),
-		)
-		return hr
-	case prjNotificationPreDelete:
-		slog.Info("projfs: Notification denying operation",
-			"path", projfsPath(callbackData.FilePathName),
-			"notification", notificationName(notification),
-			"result", "ACCESS_DENIED",
-		)
-		return hresultAccessDenied
+	s := serverFromContext(callbackData)
+	if s == nil {
+		return hresultFail
 	}
-	slog.Info("projfs: Notification allowing operation",
+	hr := s.notify(callbackData.FilePathName, isDirectory != 0, notification, destinationFileName)
+	slog.Info("projfs: Notification handled",
 		"path", projfsPath(callbackData.FilePathName),
 		"notification", notificationName(notification),
-		"result", "S_OK",
+		"result", hresultName(hr),
 	)
-	return 0
+	return hr
+}
+
+// notify handles one of the notifications of notificationMask for name.
+// Only the result of a pre-operation notification matters: an error denies
+// the operation, and ProjFS ignores what a post-operation one returns.
+func (s *projfsMountServer) notify(name utf16Str, isDir bool, notification uint32, destinationFileName utf16Str) uintptr {
+	switch notification {
+	case prjNotificationPreRename:
+		return s.preRename(name, destinationFileName)
+	case prjNotificationPreDelete:
+		return s.preDelete(name)
+	case prjNotificationPreSetHardlink:
+		return hresultNotSupported
+	case prjNotificationFilePreConvertToFull:
+		// Registered only on a read-only mount: deny writing a projected
+		// file, which would otherwise change it on the host alone.
+		return hresultAccessDenied
+	case prjNotificationNewFileCreated, prjNotificationFileOverwritten:
+		s.created(name, isDir)
+	case prjNotificationFileHandleClosedFileModified:
+		if !isDir {
+			s.modified(name)
+		}
+	}
+	return hresultOK
+}
+
+// isOutsideName reports whether name, as ProjFS passes it to a notification,
+// is empty, which names something outside the virtualization root. It is
+// checked before projfsPath, which maps an empty name to the root.
+func isOutsideName(name utf16Str) bool {
+	return name == nil || *name == 0
 }
 
 // preRename renames oldName to newName, both relative to the virtualization
@@ -639,20 +669,82 @@ func notificationCB(callbackData *prjCallbackData, isDirectory uint8, notificati
 // local copy; a failure denies the rename. It is denied when the backing file
 // system is read-only and when either name is outside the virtualization root,
 // where ProjFS passes an empty name. Like [ops.Rename], it never replaces an
-// existing file, and a file that only exists locally cannot be renamed. The
-// renamed file placeholders are then read from their new path (see files).
+// existing file. The renamed file placeholders are then read from their new
+// path (see files).
 func (s *projfsMountServer) preRename(oldName, newName utf16Str) uintptr {
-	wfs, ok := s.fsys.(types.WriteFS)
-	// Check for an empty name before projfsPath, which maps it to the root.
-	if !ok || oldName == nil || newName == nil || *oldName == 0 || *newName == 0 {
+	if s.wfs == nil || isOutsideName(oldName) || isOutsideName(newName) {
 		return hresultAccessDenied
 	}
 	oldPath, newPath := projfsPath(oldName), projfsPath(newName)
-	if err := ops.Rename(wfs, oldPath, newPath); err != nil {
+	if err := ops.Rename(s.wfs, oldPath, newPath); err != nil {
 		return projfsHRESULT(err)
 	}
-	s.renameFiles(oldPath, newPath)
+	s.files.rename(oldPath, newPath)
 	return hresultOK
+}
+
+// preDelete removes name from the backing file system before ProjFS deletes
+// it on the host, so that a failure, such as a directory that still has
+// children in the backing file system, denies the delete. It is denied on a
+// read-only mount. A name the backing file system does not have was only on
+// the host, and may be deleted. As with a rename, the backing file system is
+// changed first because only its answer can deny the delete; should the host
+// not delete the name after all (a delete disposition that is taken back),
+// the host keeps a copy that the backing file system no longer has.
+func (s *projfsMountServer) preDelete(name utf16Str) uintptr {
+	if s.wfs == nil || isOutsideName(name) {
+		return hresultAccessDenied
+	}
+	p := projfsPath(name)
+	if err := removeFromBacking(s.wfs, p); err != nil {
+		return projfsHRESULT(err)
+	}
+	s.files.remove(p)
+	return hresultOK
+}
+
+// created makes the file or directory just created on the host at name in
+// the backing file system too, or empties the backing file a host overwrite
+// (CREATE_ALWAYS, TRUNCATE_EXISTING) emptied. The content the handle writes
+// follows when it is closed (see modified). Both are post-operation
+// notifications, so a failure cannot undo what the host did and is logged.
+func (s *projfsMountServer) created(name utf16Str, isDir bool) {
+	if s.wfs == nil || isOutsideName(name) {
+		return
+	}
+	p := projfsPath(name)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := createInBacking(s.wfs, p, isDir); err != nil {
+		slog.Warn("projfs: cannot create the new host file in the mounted file system", "path", p, "isDirectory", isDir, "error", err)
+	}
+}
+
+// modified copies the file name from the host to the backing file system once
+// a handle that changed its content is closed. The file is a full file by
+// then, not a placeholder, and ProjFS neither calls back nor notifies for the
+// provider's own I/O, so reading it here cannot recurse. A failure is logged,
+// as for created.
+func (s *projfsMountServer) modified(name utf16Str) {
+	if s.wfs == nil || isOutsideName(name) {
+		return
+	}
+	p := projfsPath(name)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	src, err := osutil.Open(filepath.Join(s.mountPath, filepath.FromSlash(p)))
+	if err != nil {
+		slog.Warn("projfs: cannot open the modified host file", "path", p, "error", err)
+		return
+	}
+	defer func() {
+		if err := src.Close(); err != nil {
+			slog.Warn("projfs: cannot close the modified host file", "path", p, "error", err)
+		}
+	}()
+	if err := writeBack(s.wfs, p, src); err != nil {
+		slog.Warn("projfs: cannot write the modified host file to the mounted file system", "path", p, "error", err)
+	}
 }
 
 func cancelCommandCB(callbackData *prjCallbackData) uintptr {
@@ -752,10 +844,15 @@ func mount(ctx context.Context, fsys types.ReadFS, mountPath string) (MountServe
 	slog.Debug("projfs: directory marked as placeholder", "mountPath", mountPath)
 
 	s := &projfsMountServer{
-		fsys:  fsys,
-		id:    projfsLastServerID.Add(1),
-		done:  make(chan struct{}),
-		files: make(map[uint64]string),
+		fsys:      fsys,
+		mountPath: mountPath,
+		id:        projfsLastServerID.Add(1),
+		done:      make(chan struct{}),
+	}
+	// Changes are passed on when fsys is a types.WriteFS, as on FUSE, so a
+	// file system without a native Rename stays writable.
+	if wfs, ok := fsys.(types.WriteFS); ok {
+		s.wfs = wfs
 	}
 
 	cbs := prjCallbacks{
@@ -775,7 +872,7 @@ func mount(ctx context.Context, fsys types.ReadFS, mountPath string) (MountServe
 		return nil, err
 	}
 	notifMapping := prjNotificationMapping{
-		NotificationBitMask: prjNotifyPreDelete | prjNotifyPreRename,
+		NotificationBitMask: notificationMask(s.wfs != nil),
 		NotificationRoot:    notifRoot,
 	}
 

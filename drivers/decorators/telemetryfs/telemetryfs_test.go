@@ -29,6 +29,7 @@ import (
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/core"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
 	"go.opentelemetry.io/otel/attribute"
@@ -777,5 +778,365 @@ func TestTelemetryForwardsWatch(t *testing.T) {
 	defer ufsTesting.ValidateClose(t, plain)()
 	if _, ok := plain.(types.Watcher); ok {
 		t.Errorf("%T is a types.Watcher, want none when the inner file system is not", plain)
+	}
+}
+
+// TestTelemetryReportsOptionalOperations checks that each optional method
+// beyond those above is reported once under its own name, with its paths, and
+// as an error when the call fails: memFS has no Chmod, Chown, Lchown, Symlink
+// or Link, so those come back refused and must be reported that way.
+func TestTelemetryReportsOptionalOperations(t *testing.T) {
+	t.Parallel()
+	r := newRecorder()
+	inner := core.MakeMemFS(memFSName)
+	fsys := r.wrap(t.Context(), t, inner, both)
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	type step struct {
+		op, path, newPath string
+		call              func() error
+	}
+	steps := []step{
+		{"mkdir.single", "d", "", func() error { return fsys.(types.MkdirFS).Mkdir("d", 0o755) }},
+		{"writefile", "d/a.txt", "", func() error { return fsys.(types.WriteFileFS).WriteFile("d/a.txt", []byte("a"), 0o644) }},
+		{"copy", "d/a.txt", "d/b.txt", func() error { return fsys.(types.CopyFileFS).CopyFile("d/a.txt", "d/b.txt") }},
+		{"chmod", "d/a.txt", "", func() error { return fsys.(types.ChmodFS).Chmod("d/a.txt", 0o600) }},
+		{"chown", "d/a.txt", "", func() error { return fsys.(types.ChownFS).Chown("d/a.txt", 0, 0) }},
+		{"lchown", "d/a.txt", "", func() error { return fsys.(types.LchownFS).Lchown("d/a.txt", 0, 0) }},
+		{"symlink", "d/l", "", func() error { return fsys.(types.SymlinkFS).Symlink("a.txt", "d/l") }},
+		{"link", "d/a.txt", "d/h", func() error { return fsys.(types.LinkFS).Link("d/a.txt", "d/h") }},
+	}
+	errs := make([]error, len(steps))
+	for i, s := range steps {
+		errs[i] = s.call()
+	}
+	for i, s := range steps[:3] {
+		if errs[i] != nil {
+			t.Errorf("%s = %v, want nil over memFS", s.op, errs[i])
+		}
+	}
+
+	spans := r.spans.Ended()
+	if len(spans) != len(steps) {
+		t.Fatalf("got %d spans, want %d", len(spans), len(steps))
+	}
+	for i, span := range spans {
+		s := steps[i]
+		if got, want := span.Name(), "ufs."+s.op; got != want {
+			t.Errorf("span %d name = %q, want %q", i, got, want)
+		}
+		attrs := attribute.NewSet(span.Attributes()...)
+		if got, _ := attrs.Value(pathKey); got.AsString() != s.path {
+			t.Errorf("span %s %s = %q, want %q", s.op, pathKey, got.AsString(), s.path)
+		}
+		if got, _ := attrs.Value(newPathKey); got.AsString() != s.newPath {
+			t.Errorf("span %s %s = %q, want %q", s.op, newPathKey, got.AsString(), s.newPath)
+		}
+		wantCode := codes.Unset
+		if errs[i] != nil {
+			wantCode = codes.Error
+		}
+		if got := span.Status().Code; got != wantCode {
+			t.Errorf("span %s status = %v, want %v (err %v)", s.op, got, wantCode, errs[i])
+		}
+	}
+}
+
+// plainMemFS is a memFS held as a plain [types.WriteFS], so it claims neither
+// [types.Watcher] nor [types.BatchCreateFS].
+func plainMemFS() types.WriteFS {
+	return struct{ types.WriteFS }{core.MakeMemFS(memFSName)}
+}
+
+// batchFS is a file system with its own [types.BatchCreateFS] implementation,
+// counting the batches it received.
+type batchFS struct {
+	types.WriteFS
+	batches [][]types.BatchFile
+}
+
+func (fsys *batchFS) BatchCreate(files []types.BatchFile) error {
+	if err := types.ValidateBatchFiles(types.OpBatchCreate, files); err != nil {
+		return err
+	}
+	fsys.batches = append(fsys.batches, files)
+	for _, file := range files {
+		if err := fsys.writeFile(file); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeFile writes one file of the batch, closing the handle whether or not the
+// write got through.
+func (fsys *batchFS) writeFile(file types.BatchFile) (err error) {
+	f, err := fsys.Create(file.Name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		err = ufserrors.Join(err, f.Close())
+	}()
+	_, err = f.Write(file.Data)
+	return err
+}
+
+func (fsys *batchFS) batchCalls() int {
+	return len(fsys.batches)
+}
+
+// watchBatchFS both watches and writes its own batches.
+type watchBatchFS struct {
+	batchFS
+}
+
+func (*watchBatchFS) Watch(_ context.Context, _ string, _ types.NotifyHook) (io.Closer, error) {
+	return io.NopCloser(nil), nil
+}
+
+// failBatchFS fails every batch with err.
+type failBatchFS struct {
+	types.WriteFS
+	err error
+}
+
+func (fsys *failBatchFS) BatchCreate([]types.BatchFile) error {
+	return fsys.err
+}
+
+// TestTelemetryBatchCreate checks that a batch reaches the file system the
+// decorator wraps as one call, and that the decorator claims
+// [types.BatchCreateFS] only of a file system that writes its own batches, whose
+// BatchCreate it calls rather than emulating the batch itself.
+func TestTelemetryBatchCreate(t *testing.T) {
+	t.Parallel()
+
+	files := []types.BatchFile{
+		{Name: "dir/a.txt", Data: []byte("a")},
+		{Name: "dir/b.txt", Data: []byte("b")},
+	}
+
+	for _, tc := range []struct {
+		name      string
+		inner     types.WriteFS
+		wantWatch bool
+		wantBatch bool
+	}{
+		{name: "watchOnly", inner: &watchFS{WriteFS: core.MakeMemFS(memFSName)}, wantWatch: true},
+		{name: "batchOnly", inner: &batchFS{WriteFS: plainMemFS()}, wantBatch: true},
+		{name: "both", inner: &watchBatchFS{batchFS{WriteFS: plainMemFS()}}, wantWatch: true, wantBatch: true},
+		{name: "neither", inner: plainMemFS()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			inner := tc.inner
+			fsys := newRecorder().wrap(t.Context(), t, inner, both)
+			defer ufsTesting.ValidateClose(t, fsys)()
+
+			if _, watches := fsys.(types.Watcher); watches != tc.wantWatch {
+				t.Errorf("%T is a types.Watcher = %t, want %t", fsys, watches, tc.wantWatch)
+			}
+			_, batches := fsys.(types.BatchCreateFS)
+			if batches != tc.wantBatch {
+				t.Errorf("%T is a types.BatchCreateFS = %t, want %t", fsys, batches, tc.wantBatch)
+			}
+
+			if err := ops.BatchCreate(fsys, files...); err != nil {
+				t.Fatalf("BatchCreate() = %v, want nil", err)
+			}
+
+			// A wrapped file system with its own BatchCreate is asked for the
+			// whole batch at once, not for one file at a time.
+			if c, ok := inner.(interface{ batchCalls() int }); ok {
+				if got := c.batchCalls(); got != 1 {
+					t.Errorf("inner got %d batches, want 1", got)
+				}
+			}
+			for _, file := range files {
+				if _, err := fs.Stat(inner, file.Name); err != nil {
+					t.Errorf("Stat(%q) = %v, want the batch to have written it", file.Name, err)
+				}
+			}
+		})
+	}
+}
+
+// TestTelemetryBatchCreateNotClaimed checks that a batch of a file system with
+// no BatchCreate of its own is left to the file-by-file fallback: the decorator
+// does not claim [types.BatchCreateFS] it cannot pass through, so the batch is
+// written and reported one file at a time.
+func TestTelemetryBatchCreateNotClaimed(t *testing.T) {
+	t.Parallel()
+
+	r := newRecorder()
+	fsys := r.wrap(t.Context(), t, plainMemFS(), both)
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	if _, ok := fsys.(types.BatchCreateFS); ok {
+		t.Fatalf("%T is a types.BatchCreateFS, want the batch left to the file-by-file fallback", fsys)
+	}
+	if err := ops.BatchCreate(fsys,
+		types.BatchFile{Name: "a.txt", Data: []byte("a")},
+		types.BatchFile{Name: "dir/b.txt", Data: []byte("b")},
+	); err != nil {
+		t.Fatalf("BatchCreate() = %v, want nil", err)
+	}
+
+	names := make(map[string]int)
+	for _, span := range r.spans.Ended() {
+		names[span.Name()]++
+	}
+	if got := names["ufs.batchcreate"]; got != 0 {
+		t.Errorf("got %d ufs.batchcreate spans, want none", got)
+	}
+	if got := names["ufs.create"] + names["ufs.openfile"]; got != 2 {
+		t.Errorf("got %d spans for writing a file, want one per file of the batch", got)
+	}
+	for _, name := range []string{"a.txt", "dir/b.txt"} {
+		if _, err := fs.Stat(fsys, name); err != nil {
+			t.Errorf("Stat(%q) = %v, want the fallback to have written it", name, err)
+		}
+	}
+}
+
+// TestTelemetryBatchCreateReported checks that a batch of a file system that
+// writes its own batches is reported as one operation, whether it went through
+// or was refused.
+func TestTelemetryBatchCreateReported(t *testing.T) {
+	t.Parallel()
+
+	failed := errors.New("no room left")
+
+	for _, tc := range []struct {
+		name       string
+		inner      types.WriteFS
+		files      []types.BatchFile
+		wantPath   string
+		wantFiles  int
+		wantErrIs  error
+		wantErrOp  string
+		wantErrPth string
+		wantSame   error
+		wantType   string
+		wantAbsent bool
+	}{
+		{
+			name:      "native",
+			inner:     &batchFS{WriteFS: core.MakeMemFS(memFSName)},
+			files:     []types.BatchFile{{Name: "a.txt", Data: []byte("a")}, {Name: "b.txt", Data: []byte("b")}},
+			wantPath:  "a.txt",
+			wantFiles: 2,
+		},
+		{
+			name:      "empty",
+			inner:     &batchFS{WriteFS: core.MakeMemFS(memFSName)},
+			wantFiles: 0,
+		},
+		{
+			// The name check belongs to the file system that writes the batch,
+			// so its refusal of the last name is what the report carries.
+			name:       "invalid_name_last",
+			inner:      &batchFS{WriteFS: core.MakeMemFS(memFSName)},
+			files:      []types.BatchFile{{Name: "a.txt", Data: []byte("a")}, {Name: "../x", Data: []byte("x")}},
+			wantPath:   "a.txt",
+			wantFiles:  2,
+			wantErrIs:  fs.ErrInvalid,
+			wantErrOp:  "batchcreate",
+			wantErrPth: "../x",
+			wantType:   "invalid",
+			wantAbsent: true,
+		},
+		{
+			name:       "duplicate_name_last",
+			inner:      &batchFS{WriteFS: core.MakeMemFS(memFSName)},
+			files:      []types.BatchFile{{Name: "a.txt", Data: []byte("a")}, {Name: "a.txt", Data: []byte("b")}},
+			wantPath:   "a.txt",
+			wantFiles:  2,
+			wantErrIs:  fs.ErrInvalid,
+			wantErrOp:  "batchcreate",
+			wantErrPth: "a.txt",
+			wantType:   "invalid",
+			wantAbsent: true,
+		},
+		{
+			name:      "inner_fails",
+			inner:     &failBatchFS{WriteFS: core.MakeMemFS(memFSName), err: failed},
+			files:     []types.BatchFile{{Name: "a.txt", Data: []byte("a")}},
+			wantPath:  "a.txt",
+			wantFiles: 1,
+			wantErrIs: failed,
+			wantSame:  failed,
+			wantType:  "other",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			inner := tc.inner
+			r := newRecorder()
+			fsys := r.wrap(t.Context(), t, inner, both)
+			defer ufsTesting.ValidateClose(t, fsys)()
+
+			err := fsys.(types.BatchCreateFS).BatchCreate(tc.files)
+			if tc.wantErrIs == nil && err != nil {
+				t.Fatalf("BatchCreate() = %v, want nil", err)
+			}
+			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
+				t.Fatalf("BatchCreate() = %v, want an error wrapping %v", err, tc.wantErrIs)
+			}
+			// A bad name is refused by the name check, so it is reported as a
+			// path error for that name. The error of a wrapped file system is
+			// passed through as it is.
+			if tc.wantErrOp != "" {
+				perr, ok := errors.AsType[*fs.PathError](err)
+				if !ok || perr.Op != tc.wantErrOp || perr.Path != tc.wantErrPth {
+					t.Errorf("BatchCreate() = %v, want an *fs.PathError for %q at %q", err, tc.wantErrOp, tc.wantErrPth)
+				}
+			}
+			if tc.wantSame != nil && err != tc.wantSame { //nolint:errorlint // Identity is the point.
+				t.Errorf("BatchCreate() = %v, want the error of the wrapped file system as is", err)
+			}
+			if len(tc.files) > 0 && tc.wantAbsent {
+				if _, err := fs.Stat(inner, tc.files[0].Name); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("Stat(%q) = %v, want an invalid batch to have written nothing", tc.files[0].Name, err)
+				}
+			}
+
+			spans := r.spans.Ended()
+			if len(spans) != 1 {
+				t.Fatalf("got %d spans, want one for the whole batch", len(spans))
+			}
+			span := spans[0]
+			if got := span.Name(); got != "ufs.batchcreate" {
+				t.Errorf("span name = %q, want ufs.batchcreate", got)
+			}
+			attrs := attribute.NewSet(span.Attributes()...)
+			if got, _ := attrs.Value(operationKey); got.AsString() != operationNames[opBatchCreate] {
+				t.Errorf("%s = %q, want %q", operationKey, got.AsString(), operationNames[opBatchCreate])
+			}
+			// A missing attribute reads as the zero value, so presence is what
+			// makes an empty batch a report of an empty batch.
+			if got, ok := attrs.Value(filesKey); !ok || int(got.AsInt64()) != tc.wantFiles {
+				t.Errorf("%s = %d (present: %t), want %d", filesKey, got.AsInt64(), ok, tc.wantFiles)
+			}
+			if got, ok := attrs.Value(pathKey); !ok || got.AsString() != tc.wantPath {
+				t.Errorf("%s = %q (present: %t), want %q", pathKey, got.AsString(), ok, tc.wantPath)
+			}
+			wantCode := codes.Unset
+			if tc.wantErrIs != nil {
+				wantCode = codes.Error
+				if got := len(span.Events()); got != 1 {
+					t.Errorf("span has %d events, want the recorded error", got)
+				}
+			}
+			if got := span.Status().Code; got != wantCode {
+				t.Errorf("span status = %v, want %v", got, wantCode)
+			}
+
+			key := operationNames[opBatchCreate] + "/memory/" + tc.wantType
+			if got := r.durations(t); got[key] != 1 || len(got) != 1 {
+				t.Errorf("durations = %v, want only %q = 1", got, key)
+			}
+		})
 	}
 }

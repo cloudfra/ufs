@@ -258,3 +258,32 @@ func TestWalkNestFSRegularSubdirNotSkipped(t *testing.T) {
 		t.Errorf("Walk() regular subdir mismatch (-want +got):\n%s", diff)
 	}
 }
+
+// TestWalkUnreadableRoot checks that Walk reports a directory it cannot read
+// instead of walking nothing, the way List and ForEachFilename do. This is the
+// entry point that never checked the name it was given, so a file system that
+// cannot read the directory Walk starts at used to answer a walk of no file and
+// no error for any name at all.
+func TestWalkUnreadableRoot(t *testing.T) {
+	inner := setupRootTestFS(t)
+
+	for _, broken := range []struct {
+		what string
+		fsys fs.FS
+	}{
+		{"cannot describe it", unreadableRootFS{inner}},
+		{"cannot read it", unreadableDirFS{inner}},
+	} {
+		called := false
+		err := ops.Walk(broken.fsys, pathutil.CwdPath, ops.WalkArgs{}, func(string) error {
+			called = true
+			return nil
+		})
+		if !errors.Is(err, fs.ErrClosed) {
+			t.Errorf("Walk of a file system that %s = %v, want %v", broken.what, err, fs.ErrClosed)
+		}
+		if called {
+			t.Errorf("Walk of a file system that %s called f", broken.what)
+		}
+	}
+}

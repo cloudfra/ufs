@@ -27,7 +27,7 @@ import (
 func RemoveAll(fsys fs.FS, name string) error {
 	r, ok := fsys.(types.RemoveAllFS)
 	if !ok {
-		return ufserrors.NewPathError("removeall", name, fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpRemoveAll, name, fs.ErrPermission)
 	}
 	return r.RemoveAll(name)
 }

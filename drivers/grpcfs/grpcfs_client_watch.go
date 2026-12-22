@@ -29,6 +29,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+var _ types.Watcher = (*grpcFS)(nil)
+
 // Watch reports the changes below the directory name through hook, over one
 // Watch stream. It returns once the server says the watch is in place, so a
 // change made after Watch returns is reported, and a name the served file
@@ -41,11 +43,11 @@ import (
 // or this client fell too far behind (codes.ResourceExhausted) — stops the
 // watch as well, and is logged, since the hook has no way to be told.
 func (fsys *grpcFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
-	if err := fsys.closedErr("watch", name); err != nil {
+	if err := fsys.closedErr(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 	if !fs.ValidPath(name) {
-		return nil, ufserrors.NewPathError("watch", name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrInvalid)
 	}
 	watchCtx, cancel := context.WithCancel(ctx)
 	// Closing the file system ends its watches too, which a stream bound only
@@ -58,7 +60,7 @@ func (fsys *grpcFS) Watch(ctx context.Context, name string, hook types.NotifyHoo
 	if err != nil {
 		stopWithFS()
 		cancel()
-		return nil, pathError("watch", name, err)
+		return nil, pathError(types.OpWatch, name, err)
 	}
 
 	w := &grpcWatch{cancel: cancel, done: make(chan struct{})}

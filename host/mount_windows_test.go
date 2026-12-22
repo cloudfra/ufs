@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -37,6 +38,7 @@ import (
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 // enableProjFSTestEnv names the environment variable that opts the ProjFS
@@ -125,6 +127,11 @@ func TestProjfsHRESULT(t *testing.T) {
 		{fs.ErrExist, 0x80070050},
 		{errors.New("unknown"), 0x80004005},
 		{fmt.Errorf("wrap: %w", fs.ErrNotExist), 0x80070002},
+		{ufserrors.NewPathError("remove", "d", ufserrors.ErrDirNotEmpty), 0x80070091},
+		// A Win32 error keeps its own code rather than the fs error it is.
+		{&fs.PathError{Op: "remove", Path: "d", Err: windows.ERROR_DIR_NOT_EMPTY}, 0x80070091},
+		{&fs.PathError{Op: "open", Path: "d/f", Err: windows.ERROR_PATH_NOT_FOUND}, 0x80070003},
+		{&fs.PathError{Op: "open", Path: "f", Err: windows.ERROR_SHARING_VIOLATION}, 0x80070020},
 	}
 	for _, tc := range tests {
 		got := projfsHRESULT(tc.err)
@@ -171,15 +178,129 @@ func TestHresultToError(t *testing.T) {
 	}
 }
 
+func TestProjfsNotificationMask(t *testing.T) {
+	t.Parallel()
+	ro, rw := notificationMask(false), notificationMask(true)
+	for _, bit := range []uint32{prjNotifyPreDelete, prjNotifyPreRename, prjNotifyPreSetHardlink} {
+		if ro&bit == 0 || rw&bit == 0 {
+			t.Errorf("notification %s is not registered on both mounts", notificationName(bit))
+		}
+	}
+	if ro&prjNotifyFilePreConvertToFull == 0 || rw&prjNotifyFilePreConvertToFull != 0 {
+		t.Errorf("PRE_CONVERT_TO_FULL registered read-only %t, writable %t; want only read-only",
+			ro&prjNotifyFilePreConvertToFull != 0, rw&prjNotifyFilePreConvertToFull != 0)
+	}
+	for _, bit := range []uint32{prjNotifyNewFileCreated, prjNotifyFileOverwritten, prjNotifyFileHandleClosedFileModified} {
+		if ro&bit != 0 || rw&bit == 0 {
+			t.Errorf("notification %s registered read-only %t, writable %t; want only writable",
+				notificationName(bit), ro&bit != 0, rw&bit != 0)
+		}
+	}
+}
+
+// TestProjfsNotifyReadOnly checks that a read-only server denies every
+// pre-operation notification and changes nothing on the post-operation ones.
+func TestProjfsNotifyReadOnly(t *testing.T) {
+	t.Parallel()
+	s := &projfsMountServer{}
+	name, err := windows.UTF16PtrFromString(`dir\f.txt`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := windows.UTF16PtrFromString(`dir\g.txt`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		notification uint32
+		want         uintptr
+	}{
+		{prjNotificationPreDelete, hresultAccessDenied},
+		{prjNotificationPreRename, hresultAccessDenied},
+		{prjNotificationPreSetHardlink, hresultNotSupported},
+		{prjNotificationFilePreConvertToFull, hresultAccessDenied},
+		{prjNotificationNewFileCreated, hresultOK},
+		{prjNotificationFileHandleClosedFileModified, hresultOK},
+	} {
+		if got := s.notify(name, false, tc.notification, dest); got != tc.want {
+			t.Errorf("notify(%s) = %s, want %s", notificationName(tc.notification), hresultName(got), hresultName(tc.want))
+		}
+	}
+}
+
+// TestProjfsNotifyWritable drives the notification handlers of a writable
+// server directly, without ProjFS, and checks the backing file system.
+func TestProjfsNotifyWritable(t *testing.T) {
+	t.Parallel()
+	fsys, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, fsys))
+	if err := fsys.MkdirAll("full", fs.ModePerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(fsys, "full/f.txt", "f"); err != nil {
+		t.Fatal(err)
+	}
+	mountDir := t.TempDir()
+	s := &projfsMountServer{fsys: fsys, wfs: fsys, mountPath: mountDir}
+	utf16 := func(name string) utf16Str {
+		p, err := windows.UTF16PtrFromString(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// A new directory and a new file, whose content is on the host.
+	if hr := s.notify(utf16("newdir"), true, prjNotificationNewFileCreated, nil); hr != hresultOK {
+		t.Fatalf("NEW_FILE_CREATED(newdir) = %s", hresultName(hr))
+	}
+	if hr := s.notify(utf16(`newdir\a.txt`), false, prjNotificationNewFileCreated, nil); hr != hresultOK {
+		t.Fatalf("NEW_FILE_CREATED(newdir/a.txt) = %s", hresultName(hr))
+	}
+	if data, err := fs.ReadFile(fsys, "newdir/a.txt"); err != nil || len(data) != 0 {
+		t.Fatalf("backing ReadFile(newdir/a.txt) after create = %q, %v, want empty", data, err)
+	}
+	if err := osutil.MkdirAll(filepath.Join(mountDir, "newdir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := osutil.WriteFile(filepath.Join(mountDir, "newdir", "a.txt"), []byte("written")); err != nil {
+		t.Fatal(err)
+	}
+	s.notify(utf16(`newdir\a.txt`), false, prjNotificationFileHandleClosedFileModified, nil)
+	if data, err := fs.ReadFile(fsys, "newdir/a.txt"); err != nil || string(data) != "written" {
+		t.Errorf("backing ReadFile(newdir/a.txt) after close = %q, %v, want %q", data, err, "written")
+	}
+
+	// Deletes: a directory with children is refused with its own error.
+	if hr := s.notify(utf16("full"), true, prjNotificationPreDelete, nil); hr != hresultDirNotEmpty {
+		t.Errorf("PRE_DELETE(full) = %s, want %s", hresultName(hr), hresultName(hresultDirNotEmpty))
+	}
+	for _, name := range []string{`full\f.txt`, "full", "only-on-host.txt"} {
+		if hr := s.notify(utf16(name), false, prjNotificationPreDelete, nil); hr != hresultOK {
+			t.Errorf("PRE_DELETE(%s) = %s, want S_OK", name, hresultName(hr))
+		}
+	}
+	if _, err := fsys.Stat("full"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("backing Stat(full) after delete = %v, want %v", err, fs.ErrNotExist)
+	}
+	// The root and names outside it are never deleted.
+	if hr := s.notify(utf16(""), true, prjNotificationPreDelete, nil); hr != hresultAccessDenied {
+		t.Errorf("PRE_DELETE(root) = %s, want ACCESS_DENIED", hresultName(hr))
+	}
+}
+
 func TestProjfsFileRenames(t *testing.T) {
 	t.Parallel()
-	s := &projfsMountServer{files: make(map[uint64]string)}
+	s := &projfsMountServer{}
 	ids := map[string]uint64{}
 	for _, p := range []string{"a.txt", "dir/f.txt", "dir/sub/g.txt", "dirx/h.txt"} {
-		ids[p] = s.addFile(p)
+		ids[p] = s.files.add(p)
 	}
-	s.renameFiles("a.txt", "b.txt")
-	s.renameFiles("dir", "moved")
+	s.files.rename("a.txt", "b.txt")
+	s.files.rename("dir", "moved")
 
 	name, err := windows.UTF16PtrFromString("original.txt")
 	if err != nil {
@@ -308,11 +429,14 @@ func TestMountReadOnlyRemove(t *testing.T) {
 	}
 	t.Cleanup(validateClose(t, fsys))
 
-	mountDir := testProjFSMount(t, fsys)
+	mountDir := testProjFSMount(t, &projfsReadOnlyFS{fsys})
 
 	err = hostRemove(t.Context(), filepath.Join(mountDir, "keep.txt"))
 	if err == nil {
-		t.Fatal("remove on mount succeeded, want access denied")
+		t.Fatal("remove on read-only mount succeeded, want access denied")
+	}
+	if _, err := fsys.Stat("keep.txt"); err != nil {
+		t.Errorf("Stat(keep.txt) after failed remove = %v", err)
 	}
 
 	data, err := osutil.ReadFile(filepath.Join(mountDir, "keep.txt"))
@@ -344,6 +468,137 @@ func TestMountReadOnlyRename(t *testing.T) {
 	}
 	if _, err := osutil.Stat(filepath.Join(mountDir, "keep.txt")); err != nil {
 		t.Errorf("Stat(keep.txt) on mount after failed rename = %v", err)
+	}
+}
+
+// TestMountReadOnlyWrite checks that a read-only mount refuses to write a
+// projected file (PRE_CONVERT_TO_FULL is denied) instead of changing it on
+// the host alone.
+func TestMountReadOnlyWrite(t *testing.T) {
+	t.Parallel()
+	fsys, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, fsys))
+	if err := writeFile(fsys, "keep.txt", "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	mountDir := testProjFSMount(t, &projfsReadOnlyFS{fsys})
+	if err := hostWriteFile(t.Context(), filepath.Join(mountDir, "keep.txt"), "changed"); err == nil {
+		t.Fatal("write on read-only mount succeeded, want access denied")
+	}
+	if data, err := fs.ReadFile(fsys, "keep.txt"); err != nil || string(data) != "x" {
+		t.Errorf("backing ReadFile(keep.txt) = %q, %v, want %q", data, err, "x")
+	}
+	if data, err := osutil.ReadFile(filepath.Join(mountDir, "keep.txt")); err != nil || string(data) != "x" {
+		t.Errorf("mount ReadFile(keep.txt) = %q, %v, want %q", data, err, "x")
+	}
+}
+
+// TestMountRemove deletes through a writable mount: a file and an empty
+// directory go from the backing file system too, and a directory that still
+// has children there is refused.
+func TestMountRemove(t *testing.T) {
+	t.Parallel()
+	srcDir := t.TempDir()
+	if err := osutil.WriteFile(filepath.Join(srcDir, "gone.txt"), []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"empty", "full"} {
+		if err := osutil.MkdirAll(filepath.Join(srcDir, dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := osutil.WriteFile(filepath.Join(srcDir, "full", "f.txt"), []byte("f")); err != nil {
+		t.Fatal(err)
+	}
+	fsys, err := ufs.New(t.Context(), srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, fsys))
+
+	mountDir := testProjFSMount(t, fsys)
+	for _, name := range []string{"gone.txt", "empty"} {
+		if err := hostRemove(t.Context(), filepath.Join(mountDir, name)); err != nil {
+			t.Fatalf("Remove(%q) = %v", name, err)
+		}
+		if _, err := fsys.Stat(name); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("backing Stat(%q) after remove = %v, want %v", name, err, fs.ErrNotExist)
+		}
+		if _, err := osutil.Stat(filepath.Join(mountDir, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("mount Stat(%q) after remove = %v, want %v", name, err, fs.ErrNotExist)
+		}
+	}
+	if err := hostRemove(t.Context(), filepath.Join(mountDir, "full")); err == nil {
+		t.Error("Remove(full) of a directory with children succeeded, want an error")
+	}
+	if data, err := fs.ReadFile(fsys, "full/f.txt"); err != nil || string(data) != "f" {
+		t.Errorf("backing ReadFile(full/f.txt) after failed remove = %q, %v, want %q", data, err, "f")
+	}
+}
+
+// TestMountWriteThrough creates and writes files and creates a directory
+// through a writable mount, and checks that the backing file system gets them.
+func TestMountWriteThrough(t *testing.T) {
+	t.Parallel()
+	fsys, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, fsys))
+	if err := writeFile(fsys, "existing.txt", "old"); err != nil {
+		t.Fatal(err)
+	}
+
+	mountDir := testProjFSMount(t, fsys)
+	if err := hostMkdir(t.Context(), filepath.Join(mountDir, "newdir")); err != nil {
+		t.Fatalf("Mkdir(newdir) = %v", err)
+	}
+	eventually(t, func() error {
+		fi, err := fsys.Stat("newdir")
+		if err == nil && !fi.IsDir() {
+			return fmt.Errorf("newdir is %v, want a directory", fi.Mode())
+		}
+		return err
+	})
+
+	writes := []struct{ name, content string }{
+		{"new.txt", "hello"},
+		{"existing.txt", "changed"},
+		{"newdir/inner.txt", "inner"},
+	}
+	for _, w := range writes {
+		if err := hostWriteFile(t.Context(), filepath.Join(mountDir, filepath.FromSlash(w.name)), w.content); err != nil {
+			t.Fatalf("WriteFile(%q) = %v", w.name, err)
+		}
+		eventually(t, func() error {
+			data, err := fs.ReadFile(fsys, w.name)
+			if err == nil && string(data) != w.content {
+				return fmt.Errorf("backing %q holds %q, want %q", w.name, data, w.content)
+			}
+			return err
+		})
+	}
+}
+
+// eventually calls check until it succeeds, and fails the test if it still
+// fails after a while. ProjFS may notify the mount after the host operation
+// has returned.
+func eventually(t *testing.T, check func() error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := check()
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

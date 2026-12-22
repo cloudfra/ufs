@@ -149,6 +149,12 @@ func watcher(t *testing.T, args Args, createFSFunc func(t *testing.T) types.Simp
 		requireType[types.Watcher](t, args)
 		t.Parallel()
 		watcherInvalidPaths(t, requireFSTypeFunc[watcherRefusalFS](t, createFSFunc))
+		if args.ReadOnly {
+			// Every other case makes the changes it watches for, which a
+			// read-only fixture refuses; a read-only view that watches is
+			// checked by its own tests against changes made underneath it.
+			return
+		}
 		watcherBadTargets(t, requireFSTypeFunc[watcherTargetFS](t, createFSFunc))
 		watcherCreateRemove(t, requireFSTypeFunc[watcherMutateFS](t, createFSFunc))
 		watcherRootDir(t, requireFSTypeFunc[watcherMutateFS](t, createFSFunc))
@@ -175,7 +181,7 @@ func watcherInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) watcherRe
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				closer, err := fsys.Watch(t.Context(), name, watchNoHook)
-				ufsTesting.AssertInvalidPathError(t, name, err, "watch")
+				ufsTesting.AssertInvalidPathError(t, name, err, types.OpWatch)
 				// AssertInvalidPathError checks the shape of the error only, so
 				// the sentinel is checked here too: a file system that started
 				// watching an invalid name reports the same Op and Path for a

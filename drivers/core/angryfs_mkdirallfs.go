@@ -19,13 +19,14 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *angryFS) MkdirAll(name string, _ fs.FileMode) error {
-	if err := pathutil.Validate("mkdir", name); err != nil {
+	if err := pathutil.Validate(types.OpMkdir, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("mkdir", name, errAngry)
+	return ufserrors.NewPathError(types.OpMkdir, name, errAngry)
 }

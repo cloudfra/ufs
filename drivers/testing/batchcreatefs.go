@@ -18,20 +18,25 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"sync"
 	"testing"
 
-	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
-// BatchCreate verifies [ufs.BatchCreate], which uses the file system's own
+// BatchCreate verifies [ops.BatchCreate], which uses the file system's own
 // BatchCreate when it has one: files are written with their parent
 // directories, replace existing files, and a name that is invalid or repeated
-// fails before anything is written. A batch that fails on a file system that
-// implements [types.BatchCreateFS] must write nothing. Its files are kept
-// below "bc", apart from anything a test backend is seeded with.
+// fails before anything is written. A batch stopped by a failing write is
+// best effort and may have left part of it written, in an order a caller
+// cannot predict, so a file system that writes one file at a time is never
+// asked what a failure left behind. One that writes the whole batch itself is
+// asked to write nothing when it refuses the batch, which is what a file
+// system with one operation for a whole batch does. Its files are kept below
+// "bc", apart from anything a test backend is seeded with.
 func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteFS) {
 	t.Run("BatchCreate", func(t *testing.T) {
 		t.Parallel()
@@ -39,7 +44,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 		t.Run("NewFiles", func(t *testing.T) {
 			t.Parallel()
 			fsys := newBatchFS(t, createFS)
-			err := ufs.BatchCreate(fsys,
+			err := ops.BatchCreate(fsys,
 				types.BatchFile{Name: "bc/a.txt", Data: []byte("a")},
 				types.BatchFile{Name: "bc/new/dir/b.txt", Data: []byte("b")},
 				types.BatchFile{Name: "bc/new/empty.txt"},
@@ -59,7 +64,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			t.Parallel()
 			fsys := newBatchFS(t, createFS)
 			WriteFile(t, fsys, "bc/x.txt", "old content")
-			if err := ufs.BatchCreate(fsys, types.BatchFile{Name: "bc/x.txt", Data: []byte("new")}); err != nil {
+			if err := ops.BatchCreate(fsys, types.BatchFile{Name: "bc/x.txt", Data: []byte("new")}); err != nil {
 				t.Fatalf("BatchCreate() = %v, want nil", err)
 			}
 			assertBatchFiles(t, fsys, map[string]string{"bc/x.txt": "new"})
@@ -68,7 +73,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 		t.Run("DuplicateName", func(t *testing.T) {
 			t.Parallel()
 			fsys := newBatchFS(t, createFS)
-			err := ufs.BatchCreate(fsys,
+			err := ops.BatchCreate(fsys,
 				types.BatchFile{Name: "bc/x.txt", Data: []byte("first")},
 				types.BatchFile{Name: "bc/new/a.txt", Data: []byte("a")},
 				types.BatchFile{Name: "bc/x.txt", Data: []byte("second")},
@@ -89,7 +94,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 		t.Run("Empty", func(t *testing.T) {
 			t.Parallel()
 			fsys := newBatchFS(t, createFS)
-			if err := ufs.BatchCreate(fsys); err != nil {
+			if err := ops.BatchCreate(fsys); err != nil {
 				t.Errorf("BatchCreate() = %v, want nil", err)
 			}
 		})
@@ -98,7 +103,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			t.Parallel()
 			fsys := newBatchFS(t, createFS)
 			data := []byte("kept")
-			if err := ufs.BatchCreate(fsys, types.BatchFile{Name: "bc/x.txt", Data: data}); err != nil {
+			if err := ops.BatchCreate(fsys, types.BatchFile{Name: "bc/x.txt", Data: data}); err != nil {
 				t.Fatalf("BatchCreate() = %v, want nil", err)
 			}
 			copy(data, "XXXX")
@@ -116,7 +121,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				name := fmt.Sprintf("bc/w%d/f.txt", i)
 				want[name] = name
 				wg.Go(func() {
-					errs[i] = ufs.BatchCreate(fsys, types.BatchFile{Name: name, Data: []byte(name)})
+					errs[i] = ops.BatchCreate(fsys, types.BatchFile{Name: name, Data: []byte(name)})
 				})
 			}
 			wg.Wait()
@@ -126,30 +131,73 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			assertBatchFiles(t, fsys, want)
 		})
 
-		invalid := []struct {
-			name    string
-			invalid string
-		}{
-			{name: "InvalidPath", invalid: "../x.txt"},
-			{name: "Root", invalid: "."},
-		}
-		for _, tc := range invalid {
-			t.Run(tc.name, func(t *testing.T) {
+		for _, invalidName := range append(invalidPaths, ".") {
+			t.Run(pathLabel(invalidName), func(t *testing.T) {
 				t.Parallel()
 				fsys := newBatchFS(t, createFS)
-				err := ufs.BatchCreate(fsys,
+				err := ops.BatchCreate(fsys,
 					types.BatchFile{Name: "bc/ok.txt", Data: []byte("ok")},
-					types.BatchFile{Name: tc.invalid, Data: []byte("bad")},
+					types.BatchFile{Name: invalidName, Data: []byte("bad")},
 				)
 				var pathErr *fs.PathError
-				if !errors.Is(err, fs.ErrInvalid) || !errors.As(err, &pathErr) || pathErr.Path != tc.invalid {
-					t.Fatalf("BatchCreate(%q) = %v, want an *fs.PathError for it wrapping %v", tc.invalid, err, fs.ErrInvalid)
+				if !errors.Is(err, fs.ErrInvalid) || !errors.As(err, &pathErr) || pathErr.Path != invalidName {
+					t.Fatalf("BatchCreate(%q) = %v, want an *fs.PathError for it wrapping %v", invalidName, err, fs.ErrInvalid)
 				}
 				if _, err := fsys.Stat("bc/ok.txt"); !errors.Is(err, fs.ErrNotExist) {
 					t.Errorf("Stat(bc/ok.txt) = %v, want %v: nothing is written before an invalid name", err, fs.ErrNotExist)
 				}
 			})
 		}
+
+		t.Run("Perm", func(t *testing.T) {
+			t.Parallel()
+			fsys := newBatchFS(t, createFS)
+			// A file that names no Perm asks for 0o600. A file system
+			// takes a mode where it has one to take it, and otherwise
+			// the file keeps the mode its Create chose, so the exact
+			// bits are only demanded of a file system that can say
+			// what it set. What no file system may do is write a file
+			// that cannot be read again.
+			err := ops.BatchCreate(fsys,
+				types.BatchFile{Name: "bc/default.txt", Data: []byte("default")},
+				types.BatchFile{Name: "bc/mode.txt", Data: []byte("mode"), Perm: 0o600},
+			)
+			if err != nil {
+				t.Fatalf("BatchCreate() = %v, want nil", err)
+			}
+			assertBatchFiles(t, fsys, map[string]string{"bc/default.txt": "default", "bc/mode.txt": "mode"})
+			chmodFS, canChmod := fsys.(types.ChmodFS)
+			if !canChmod {
+				return
+			}
+			// The exact bits are asked only of a file system that
+			// answers Chmod for the very file BatchCreate wrote: a
+			// nest may implement Chmod while the file system holding
+			// the name cannot, and there the file keeps the mode
+			// Create chose, as allowed above. Setting mode.txt to
+			// the mode the batch already asked for changes nothing.
+			if err := chmodFS.Chmod("bc/mode.txt", 0o600); err != nil {
+				return
+			}
+			// Windows keeps only the read-only bit of a mode, so there
+			// writability is all that may be asked of the mode.
+			windows := runtime.GOOS == "windows"
+			for _, name := range []string{"bc/default.txt", "bc/mode.txt"} {
+				info, err := fsys.Stat(name)
+				if err != nil {
+					t.Fatalf("Stat(%q) = %v", name, err)
+				}
+				if windows {
+					if info.Mode().Perm()&0o200 == 0 {
+						t.Errorf("mode of %q = %v, want it writable by its owner", name, info.Mode().Perm())
+					}
+					continue
+				}
+				if info.Mode().Perm() != 0o600 {
+					t.Errorf("mode of %q = %v, want 0600: a file system that can take a mode takes the named Perm and the zero default alike", name, info.Mode().Perm())
+				}
+			}
+		})
 
 		if args.Bucket {
 			return
@@ -167,7 +215,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				fsys := newBatchFS(t, createFS)
 				mkdirForTest(t, fsys, "bc/dir")
 				WriteFile(t, fsys, "bc/file.txt", "file")
-				err := ufs.BatchCreate(fsys,
+				err := ops.BatchCreate(fsys,
 					types.BatchFile{Name: "bc/first.txt", Data: []byte("first")},
 					types.BatchFile{Name: tc.conflict, Data: []byte("conflict")},
 				)
@@ -214,7 +262,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				fsys := newBatchFS(t, createFS)
-				err := ufs.BatchCreate(fsys, tc.files...)
+				err := ops.BatchCreate(fsys, tc.files...)
 				if err == nil {
 					t.Fatalf("BatchCreate(%q, %q) = nil, want an error", tc.files[1].Name, tc.files[2].Name)
 				}

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"testing"
+	"testing/fstest"
 )
 
 func TestJoin(t *testing.T) {
@@ -104,6 +105,20 @@ func TestErrDirNotEmpty(t *testing.T) {
 		t.Errorf("errors.Is(%v, fs.ErrNotExist) = true, want false", err)
 	}
 	if got, want := err.Error(), "remove dir: directory not empty"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+func TestNewUnimplemented(t *testing.T) {
+	t.Parallel()
+	err := NewUnimplemented(fstest.MapFS{}, "chmod")
+	if !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("errors.Is(%v, errors.ErrUnsupported) = false, want true", err)
+	}
+	if errors.Is(err, fs.ErrInvalid) {
+		t.Errorf("errors.Is(%v, fs.ErrInvalid) = true, want false", err)
+	}
+	if got, want := err.Error(), `map[] does not support "chmod": unsupported operation`; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }

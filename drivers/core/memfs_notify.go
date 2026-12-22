@@ -32,9 +32,9 @@ import (
 // through the memFS API (Create, Write, Remove, RemoveAll, MkdirAll).
 func (fsys *memFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("watch", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("watch", name); err != nil {
+	if err := pathutil.Validate(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 
@@ -43,11 +43,11 @@ func (fsys *memFS) Watch(ctx context.Context, name string, hook types.NotifyHook
 		node, ok := fsys.nodes[name]
 		if !ok {
 			fsys.mu.RUnlock()
-			return nil, ufserrors.NewPathError("watch", name, fs.ErrNotExist)
+			return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrNotExist)
 		}
 		if !node.isDir {
 			fsys.mu.RUnlock()
-			return nil, ufserrors.NewPathError("watch", name, fs.ErrInvalid)
+			return nil, ufserrors.NewPathError(types.OpWatch, name, fs.ErrInvalid)
 		}
 	}
 	fsys.mu.RUnlock()

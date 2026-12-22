@@ -18,10 +18,12 @@ package core
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *localFS) Chmod(name string, mode fs.FileMode) error {
-	if err := validLocalPath("chmod", name); err != nil {
+	if err := validLocalPath(types.OpChmod, name); err != nil {
 		return err
 	}
 	return fsys.osFS.Chmod(name, mode)

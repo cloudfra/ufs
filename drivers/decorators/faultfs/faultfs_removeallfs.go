@@ -17,8 +17,12 @@ package faultfs
 // RemoveAll is the [types.RemoveAllFS] half of [types.WriteFS], faulted
 // and then delegated to the wrapped file system.
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *faultFS) RemoveAll(name string) error {
-	if err := fsys.maybeInjectFault("removeall", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpRemoveAll, name); err != nil {
 		return err
 	}
 	return fsys.inner.RemoveAll(name)

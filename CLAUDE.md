@@ -51,7 +51,7 @@ is github.com/cloudfra/ufs.
 | WriteFS       | Read-write; extends ReadFS with Create, MkdirAll, Remove, RemoveAll                            |
 | FS            | ufs.FS — extends types.WriteFS with Rename (RenameFS); what nestFS and most backends implement |
 | Watcher       | Optional; recursive directory change notifications via Watch                                   |
-| BatchCreateFS | Optional; writes several whole files atomically via BatchCreate                                |
+| BatchCreateFS | Optional; writes several whole files in one call via BatchCreate                               |
 
 ### Factory
 
@@ -129,6 +129,13 @@ package, because a decorator must be able to record itself without importing
 written without that prefix is a mount point inside the FS, so the prefixed
 names stay with the base URI and are not usable as a mount point.
 
+nestFS passes the optional interfaces (Chmod, Chown, Lchown, Chtimes,
+Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile) through to the file
+system holding the name via `drivers/polyfills`, so a native method below a
+mount stays reachable; one the file system lacks comes back wrapping
+`errors.ErrUnsupported`. It copies across two mounts by streaming and
+refuses a hard link across two as unsupported.
+
 The fstab `ro` option and the implicit read-only null root both map to the
 `readOnly` option, so they need `drivers/decorators/readonlyfs` imported.
 
@@ -137,6 +144,12 @@ The fstab `ro` option and the implicit read-only null root both map to the
 | readOnly  | drivers/decorators/readonlyfs  | readonlyfs.Options (bare bool or `enabled:`)            | Returns fs.ErrPermission for all write ops; also readonlyfs.New(inner)                           |
 | fault     | drivers/decorators/faultfs     | faultfs.Options                                         | Injects configurable latency and random errors                                                   |
 | telemetry | drivers/decorators/telemetryfs | telemetryfs.Options (bare bool or `traces:`/`metrics:`) | Reports an OpenTelemetry span and a duration histogram per FS operation via the global providers |
+
+The decorators pass the optional interfaces (Chmod, Chown, Lchown, Chtimes,
+Symlink, Link, Mkdir, CopyFile, WriteFile, OpenFile, ExternalPath) through to
+the file system they wrap via `drivers/polyfills`, and readOnlyFS refuses every
+one that writes with `fs.ErrPermission`. A decorator claims `Watch` only when the
+file system it wraps watches (a separate `watch…FS` type).
 
 ### Host mount (`host` subpackage)
 
@@ -162,10 +175,17 @@ Writes are enabled when the mounted FS is a `types.WriteFS` (not `ufs.FS`, so
 drivers without a native Rename stay writable). Renames go through
 `ops.Rename`: FUSE replaces an existing destination as rename(2) does (moving
 it aside first, not atomic) unless RENAME_NOREPLACE is set, and FUSE nodes take
-their path from the inode tree so they follow renames. ProjFS forwards
-PRE_RENAME within the root to the backing FS and still denies deletes.
-ProjFS sends no notifications for the provider process's own I/O, so tests
-delete and rename through a mount with `hostRemove`/`hostRename`, which run
+their path from the inode tree so they follow renames. A writable ProjFS
+mount applies PRE_RENAME and PRE_DELETE to the backing FS first (its error
+denies the host operation), creates files and directories on
+NEW_FILE_CREATED / FILE_OVERWRITTEN and copies a file's host content back on
+FILE_HANDLE_CLOSED_FILE_MODIFIED; a read-only one denies deletes, renames
+and FILE_PRE_CONVERT_TO_FULL (writes to projected files), but cannot stop a
+new file or directory from being created on the host alone. Hard links are
+refused, and symlinks are projected as their targets. ProjFS sends no
+notifications for the provider process's own I/O, so tests delete, rename,
+write and mkdir through a mount with `hostRemove`/`hostRename`/
+`hostWriteFile`/`hostMkdir`, which run
 the operation in a child process on Windows (in-process elsewhere: a fork on
 Linux briefly holds the parent's open files and makes FUSE unmounts EBUSY). ProjFS asks for file data by the name a
 placeholder had when created, so file placeholders carry an ID (ContentID)
@@ -180,6 +200,7 @@ elsewhere they skip.
 | host_other.go            | Stub returning "not implemented" on non-Linux/Windows platforms           |
 | fuse_linux.go            | FUSE adapter — bridges types.ReadFS / ufs.FS to go-fuse InodeEmbedder     |
 | mount_windows.go         | ProjFS mount server                                                       |
+| projfs.go                | Portable ProjFS logic: placeholder IDs, write-back; tested on every OS    |
 | projfs_windows.go        | ProjFS syscall bindings                                                   |
 | projfs_errors_windows.go | projfsError: ProjFS HRESULTs as errors with a likely cause and resolution |
 | math.go                  | Integer clamping helpers for FUSE/ProjFS conversions                      |
@@ -216,30 +237,31 @@ Link, ClosestParent, Watch) as one rpc each. The server answers an optional rpc
 through `drivers/polyfills`, so an emulation runs beside the data and a method
 the served FS lacks comes back as `errors.ErrUnsupported`
 (`ufserrors.NewUnimplemented` wraps it, and it travels as
-`codes.Unimplemented`). BatchCreate has no rpc: a client cannot know when it is
-built whether the served FS keeps the all-or-none promise. Hosts put
-`grpcfs.ServerOptions()` on their `grpc.Server` (message ceiling, keepalive
-policy) and call `Server.Shutdown` before `GracefulStop`, since Watch streams
+`codes.Unimplemented`). BatchCreate has no rpc: its value is a whole-batch
+fast path the served FS may or may not offer, which a client cannot tell
+across the wire. Hosts put `grpcfs.ServerOptions()` on their `grpc.Server`
+(message ceiling, keepalive policy) and call `Server.Shutdown` before
+`GracefulStop`, since Watch streams
 otherwise keep it waiting; `grpcfs.DialOptions()` is the matching client side
 for `NewWithClient`.
 
 ### Supporting files
 
-| File                  | Purpose                                                                                  |
-| :-------------------- | :--------------------------------------------------------------------------------------- |
-| info.go               | fsInfo — concrete fs.FileInfo implementation                                             |
-| path.go, path_test.go | CwdPath and AbsPath (resolves a virtual path to a host path)                             |
-| ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename |
-| internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                        |
-| internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                        |
-| internal/httputil/    | SSRF-hardened fetching: remote archive downloads and gitfs clones (RestrictedDialer)     |
-| internal/hashutil/    | New creates a hash by algorithm name; Checksum verifies digests                          |
-| internal/pathutil/    | Path helpers: Validate, RemovePrefix, Split, IsCwd, etc.                                 |
-| internal/ufserrors/   | Error helpers: Join, NewPathError, ErrDirNotEmpty                                        |
-| internal/notify/      | Prefix-matching change-event bus for in-process Watcher impls                            |
-| internal/globutil/    | GlobFS — fs.Glob for any FS that only provides ReadDir                                   |
-| testing_test.go       | Shared test harness used by each backend                                                 |
-| assets_test.go        | Test asset loading helpers                                                               |
+| File                  | Purpose                                                                                               |
+| :-------------------- | :---------------------------------------------------------------------------------------------------- |
+| info.go               | fsInfo — concrete fs.FileInfo implementation                                                          |
+| path.go, path_test.go | CwdPath and ExternalPath (resolves a virtual path to a host path)                                     |
+| ops/                  | High-level ops — Rsync, Copy, List, ListFiles, ForEach*, Walk, Remove, RemoveAll, Rename, BatchCreate |
+| internal/osutil/      | Path-cleaning wrappers around package os, temp dir/delete helpers                                     |
+| internal/archive/     | archive.New opens archives as fs.FS; only mholt/archives importer                                     |
+| internal/httputil/    | SSRF-hardened fetching: remote archive downloads and gitfs clones (RestrictedDialer)                  |
+| internal/hashutil/    | New creates a hash by algorithm name; Checksum verifies digests                                       |
+| internal/pathutil/    | Path helpers: Validate, RemovePrefix, Split, IsCwd, etc.                                              |
+| internal/ufserrors/   | Error helpers: Join, NewPathError, ErrDirNotEmpty                                                     |
+| internal/notify/      | Prefix-matching change-event bus for in-process Watcher impls                                         |
+| internal/globutil/    | GlobFS — fs.Glob for any FS that only provides ReadDir                                                |
+| testing_test.go       | Shared test harness used by each backend                                                              |
+| assets_test.go        | Test asset loading helpers                                                                            |
 
 ### Rename (`ops/rename.go`)
 
@@ -261,20 +283,33 @@ refuses an archive name whose `.d` directory exists, and unmounts archives at
 or below `oldPath` and stale ones at `newPath`. New drivers are covered by
 `Rename` in `drivers/testing`.
 
-### BatchCreate (`batch.go`)
+### BatchCreate (`ops/batchcreate.go`)
 
 ```go
-func BatchCreate(fsys WriteFS, files ...BatchFile) error
+func BatchCreate(fsys fs.FS, files ...BatchFile) error
 ```
 
-`BatchCreateFS` is optional and only for file systems that can write a batch
-atomically (all files or none, readers never see part of it), such as one
-database transaction; implementations may commit concurrent batches together.
-`ufs.BatchCreate` calls it when present and otherwise checks the names with
-`types.ValidateBatchFiles` before writing, then writes each file with
-MkdirAll + Create (not atomic, Perm ignored). Writing one file this way is the
-single-operation WriteFile. New drivers are covered by `BatchCreate` in
-`drivers/testing`.
+`BatchCreateFS` is an optimization, not a promise: BatchCreate is best effort
+and may partially succeed, exactly like the fallback; implementations may
+commit concurrent batches together. The write order is also the order a
+failure stops at, and it is not the caller's order when the file system routes
+names: what a failed batch left is not predictable from the list. A file
+system may still commit a whole batch at once where its back end allows it, as
+boltFS does in one transaction.
+`ops.BatchCreate` is the entry point: it uses `BatchCreateFS` when present and
+otherwise has `drivers/polyfills` write each file with `OpenFileFS` or
+`CreateFileFS`, asking `ChmodFS` for `Perm` only when that write did not already
+give the file the mode the batch asked for (a file that names no `Perm` asks
+0o600, and a file system that cannot take a mode keeps what its own write
+chose). The files before a failure stay written.
+Names are checked with `types.ValidateBatchFiles` first, so a bad or repeated
+name writes nothing, and a write failure is an `*fs.PathError` for
+`OpBatchCreate` naming that file. `ops.BatchCreate` takes an `fs.FS` because
+whether it can write at all depends only on which optional interfaces the file
+system implements. A nest needs no implementation of its own: the fallback
+writes each file through the nest, which sends every name to the file system
+that holds it. `BatchCreate` in `drivers/testing` covers the interface for
+`WriteFS` drivers.
 
 ### Concurrency
 

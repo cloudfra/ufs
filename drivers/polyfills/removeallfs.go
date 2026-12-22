@@ -24,8 +24,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const removeAllOp = "removeall"
-
 // RemoveAll removes name and everything beneath it, keeping the contract of
 // [types.RemoveAllFS].
 //
@@ -61,13 +59,13 @@ func removeAll(fsys fs.FS, name string) error {
 	if rFS, ok := fsys.(types.RemoveAllFS); ok {
 		return rFS.RemoveAll(name)
 	}
-	if err := pathutil.Validate(removeAllOp, name); err != nil {
+	if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
 		return err
 	}
 	if rFS, ok := fsys.(types.RemoveFS); ok {
 		return removeAllFromRemoveFS(fsys, rFS, name)
 	}
-	return ufserrors.NewUnimplemented(fsys, removeAllOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpRemoveAll)
 }
 
 // removeAllFromRemoveFS emulates RemoveAll with a [types.RemoveFS] by walking the

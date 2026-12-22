@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -319,7 +320,9 @@ func TestMountCreateWriteRead(t *testing.T) {
 	}
 }
 
-func TestMountOpenWriteOnlyNoTrunc(t *testing.T) {
+// TestMountOpenWriteInPlace writes into an existing file through the mount
+// without truncating it, which a driver with its own OpenFile carries out.
+func TestMountOpenWriteInPlace(t *testing.T) {
 	t.Parallel()
 	srcDir := t.TempDir()
 	filePath := filepath.Join(srcDir, "existing.txt")
@@ -334,34 +337,120 @@ func TestMountOpenWriteOnlyNoTrunc(t *testing.T) {
 	t.Cleanup(validateClose(t, fsys))
 
 	mountDir := testMount(t, fsys)
-
 	mountedFile := filepath.Join(mountDir, "existing.txt")
 
-	// O_WRONLY without O_TRUNC must be rejected (ufs.Create always truncates).
 	fd, err := syscall.Open(mountedFile, syscall.O_WRONLY, 0)
-	if err == nil {
-		if err := syscall.Close(fd); err != nil {
-			t.Errorf("close() failed, %s", err)
-		}
-		t.Fatal("open O_WRONLY without O_TRUNC succeeded, want error")
+	if err != nil {
+		t.Fatalf("open O_WRONLY = %v, want nil", err)
+	}
+	if _, err := syscall.Pwrite(fd, []byte("O"), 0); err != nil {
+		t.Errorf("pwrite = %v, want nil", err)
+	}
+	if err := syscall.Close(fd); err != nil {
+		t.Errorf("close() failed, %s", err)
 	}
 
-	// O_RDWR without O_TRUNC must also be rejected.
-	fd, err = syscall.Open(mountedFile, syscall.O_RDWR, 0)
-	if err == nil {
-		if err := syscall.Close(fd); err != nil {
-			t.Errorf("close() failed, %s", err)
-		}
-		t.Fatal("open O_RDWR without O_TRUNC succeeded, want error")
+	data, err := osutil.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "Original" {
+		t.Errorf("file content = %q, want %q", data, "Original")
+	}
+}
+
+// TestMountOpenWriteOnlyNoTrunc opens an existing file to write without
+// truncating it on a driver that only has Create, which would throw the
+// content away, so the open is refused and the content left alone.
+func TestMountOpenWriteOnlyNoTrunc(t *testing.T) {
+	t.Parallel()
+	mem, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, mem))
+	if err := writeFile(mem, "existing.txt", "original"); err != nil {
+		t.Fatal(err)
 	}
 
-	// Verify the file content is unchanged.
+	mountDir := testMount(t, writeOnlyFS{mem})
+	mountedFile := filepath.Join(mountDir, "existing.txt")
+
+	for _, flags := range []int{syscall.O_WRONLY, syscall.O_RDWR} {
+		fd, err := syscall.Open(mountedFile, flags, 0)
+		if err == nil {
+			if err := syscall.Close(fd); err != nil {
+				t.Errorf("close() failed, %s", err)
+			}
+			t.Fatalf("open %#x without O_TRUNC succeeded, want ENOTSUP", flags)
+		}
+		if !errors.Is(err, syscall.ENOTSUP) {
+			t.Errorf("open %#x without O_TRUNC = %v, want ENOTSUP", flags, err)
+		}
+	}
+
 	data, err := osutil.ReadFile(mountedFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(data) != "original" {
 		t.Errorf("file content = %q, want %q", data, "original")
+	}
+}
+
+// TestMountOverwrite rewrites an existing file through the mount the way a
+// shell redirect does, with O_TRUNC, on a driver with only Create, which can
+// empty a file only by replacing it: the kernel has to send the truncate as
+// part of the open (atomic O_TRUNC), not as a later SETATTR.
+func TestMountOverwrite(t *testing.T) {
+	t.Parallel()
+	mem, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, mem))
+	if err := writeFile(mem, "a.txt", "a first version that is long"); err != nil {
+		t.Fatal(err)
+	}
+
+	mountDir := testMount(t, writeOnlyFS{mem})
+	if err := osutil.WriteFile(filepath.Join(mountDir, "a.txt"), []byte("short")); err != nil {
+		t.Fatalf("WriteFile through the mount = %v", err)
+	}
+	if data, err := fs.ReadFile(mem, "a.txt"); err != nil || string(data) != "short" {
+		t.Errorf("ReadFile = %q, %v, want %q", data, err, "short")
+	}
+}
+
+// TestMountSetattr changes the mode, size and times of a file through the
+// mount, each through the driver's interface for it.
+func TestMountSetattr(t *testing.T) {
+	t.Parallel()
+	fsys := newHostDirFS(t, map[string]string{"f.txt": "abcdef"})
+	mountDir := testMount(t, fsys)
+	mounted := filepath.Join(mountDir, "f.txt")
+
+	if err := os.Truncate(mounted, 3); err != nil {
+		t.Fatalf("Truncate through the mount = %v", err)
+	}
+	if data, err := osutil.ReadFile(fsys.host("f.txt")); err != nil || string(data) != "abc" {
+		t.Errorf("host content after truncate = %q, %v, want %q", data, err, "abc")
+	}
+
+	mtime := time.Unix(1_000_000_000, 0)
+	if err := os.Chtimes(mounted, time.Time{}, mtime); err != nil {
+		t.Fatalf("Chtimes through the mount = %v", err)
+	}
+	if info, err := osutil.Stat(fsys.host("f.txt")); err != nil || !info.ModTime().Equal(mtime) {
+		t.Errorf("host Stat after utimes = %v, %v, want mtime %v", info, err, mtime)
+	}
+
+	// Last, since a file that is only readable cannot be truncated.
+	if err := os.Chmod(mounted, 0o400); err != nil {
+		t.Fatalf("Chmod through the mount = %v", err)
+	}
+	if info, err := osutil.Stat(fsys.host("f.txt")); err != nil || info.Mode().Perm() != 0o400 {
+		t.Errorf("host Stat after chmod = %v, %v, want mode 0400", info, err)
 	}
 }
 

@@ -18,6 +18,8 @@ package core
 
 import (
 	"time"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 // The times go to the operating system, which is what decides how precisely they
@@ -25,7 +27,7 @@ import (
 // [os.Root] already does; filling in the current clock instead would turn a call
 // that asks to change one time into one that moves the other to now.
 func (fsys *localFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	if err := validLocalPath("chtimes", name); err != nil {
+	if err := validLocalPath(types.OpChtimes, name); err != nil {
 		return err
 	}
 	return fsys.osFS.Chtimes(name, atime, mtime)

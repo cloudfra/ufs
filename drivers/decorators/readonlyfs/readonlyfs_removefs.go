@@ -20,13 +20,14 @@ package readonlyfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *readOnlyFS) Remove(name string) error {
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("remove", name, fs.ErrPermission)
+	return ufserrors.NewPathError(types.OpRemove, name, fs.ErrPermission)
 }

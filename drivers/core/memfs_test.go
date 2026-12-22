@@ -241,11 +241,12 @@ func TestMemFileReadAt(t *testing.T) {
 		t.Errorf("ReadAt() = %q, want %q", string(buf), "ello ")
 	}
 
-	// Read to end (should return EOF)
+	// Read to end: filling the buffer exactly at the end reports nil, the
+	// way os.File.ReadAt does.
 	buf2 := make([]byte, 5)
 	n, err = f.ReadAt(buf2, 6)
-	if err != io.EOF {
-		t.Errorf("ReadAt() at end err = %v, want io.EOF", err)
+	if err != nil {
+		t.Errorf("ReadAt() at end err = %v, want nil", err)
 	}
 	if n != 5 {
 		t.Errorf("ReadAt() at end = %d, want 5", n)
@@ -1088,7 +1089,8 @@ func newDirFileConflictFS(t *testing.T, createFS func(testing.TB) types.WriteFS)
 }
 
 // TestMemFSDirFileConflictErrors checks the exact errors memFS returns for
-// the conflicts covered by TestFSDirFileConflicts.
+// the conflicts the shared driver suite covers, in drivers/testing's
+// DirFileConflicts.
 func TestMemFSDirFileConflictErrors(t *testing.T) {
 	for _, tc := range dirFileConflictCases {
 		t.Run(tc.name, func(t *testing.T) {

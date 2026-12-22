@@ -103,7 +103,12 @@ func New(inner types.FS, opts Options) (types.FS, error) {
 		return nil, errors.New("restrictfs: Patterns configure the shipped policy and cannot be combined with a Policy")
 	}
 
-	return &restrictFS{inner: inner, policy: policy}, nil
+	fsys := &restrictFS{inner: inner, policy: policy}
+	if watcher, ok := inner.(types.Watcher); ok {
+		return &watchRestrictFS{restrictFS: fsys, watcher: watcher}, nil
+	}
+
+	return fsys, nil
 }
 
 func (fsys *restrictFS) Open(name string) (fs.File, error) {

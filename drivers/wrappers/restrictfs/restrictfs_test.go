@@ -17,6 +17,7 @@ package restrictfs
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"github.com/cloudfra/ufs"
 	_ "github.com/cloudfra/ufs/drivers/core" // Registers the file and memory drivers.
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/ops"
 	ufsTesting "github.com/cloudfra/ufs/testing"
 )
 
@@ -132,6 +134,42 @@ var refusedOps = map[string]nameOp{
 	"MkdirAll":  {types.OpMkdir, func(fsys types.FS, name string) error { return fsys.MkdirAll(name, 0o750) }},
 	"Remove":    {types.OpRemove, func(fsys types.FS, name string) error { return fsys.Remove(name) }},
 	"RemoveAll": {types.OpRemoveAll, func(fsys types.FS, name string) error { return fsys.RemoveAll(name) }},
+	"Mkdir": {types.OpMkdir, func(fsys types.FS, name string) error {
+		return fsys.(types.MkdirFS).Mkdir(name, 0o750)
+	}},
+	"WriteFile": {types.OpWriteFile, func(fsys types.FS, name string) error {
+		return fsys.(types.WriteFileFS).WriteFile(name, []byte("replaced"), 0o600)
+	}},
+	"BatchCreate": {types.OpBatchCreate, func(fsys types.FS, name string) error {
+		return ops.BatchCreate(fsys, types.BatchFile{Name: name, Data: []byte("replaced")})
+	}},
+	"Chmod": {types.OpChmod, func(fsys types.FS, name string) error { return fsys.(types.ChmodFS).Chmod(name, 0o644) }},
+	"Chown": {types.OpChown, func(fsys types.FS, name string) error { return fsys.(types.ChownFS).Chown(name, -1, -1) }},
+	"Lchown": {types.OpLchown, func(fsys types.FS, name string) error {
+		return fsys.(types.LchownFS).Lchown(name, -1, -1)
+	}},
+	"Chtimes": {types.OpChtimes, func(fsys types.FS, name string) error {
+		return fsys.(types.ChtimesFS).Chtimes(name, time.Now(), time.Now())
+	}},
+	"CopyFile/from": {types.OpCopy, func(fsys types.FS, name string) error {
+		return fsys.(types.CopyFileFS).CopyFile(name, "copied.txt")
+	}},
+	"CopyFile/to": {types.OpCopy, func(fsys types.FS, name string) error {
+		return fsys.(types.CopyFileFS).CopyFile("notes.txt", name)
+	}},
+	"ExternalPath": {types.OpExternalPath, func(fsys types.FS, name string) error {
+		hostPath, err := fsys.(types.ExternalPathGetFS).ExternalPath(name)
+		if hostPath != "" {
+			return errors.New("ExternalPath told where the file is: " + hostPath)
+		}
+
+		return err
+	}},
+	"Watch": {types.OpWatch, func(fsys types.FS, name string) error {
+		_, err := fsys.(types.Watcher).Watch(context.Background(), name, func(types.NotifyOp, string) {})
+
+		return err
+	}},
 }
 
 // closing closes a handle that an operation returned, for its error alone.

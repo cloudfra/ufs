@@ -108,6 +108,9 @@ func TestUnknownPathsAreRefused(t *testing.T) {
 	dir, inner := newTree(t, treeFiles)
 	fsys := restrict(t, failingLstatFS{inner, "sub", broken}, Options{})
 	for opName, op := range refusedOps {
+		if opName == "Watch" {
+			continue // The failing file system does not offer it.
+		}
 		if err := op.call(fsys, "sub/plain.txt"); !errors.Is(err, broken) {
 			t.Errorf("%s below a folder that cannot be looked at = %v, want its error", opName, err)
 		}

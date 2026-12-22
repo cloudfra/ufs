@@ -24,6 +24,7 @@
 package gcsfs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -99,10 +100,26 @@ type gcsFS struct {
 
 // gcsFile represents an opened GCS object for reading, a virtual directory, or
 // a GCS writer for an in-progress Create.
+//
+// An object is streamed for as long as it is read in order. The first ReadAt,
+// or the first Read after a Seek elsewhere, downloads it whole into content,
+// because one request for each small read would cost more than the object.
 type gcsFile struct {
-	name       string
+	name   string
+	offset int64
+	// object is pinned to the generation Open found, so that every download
+	// for this handle answers with one version of the object.
+	object *storage.ObjectHandle
+	// reader streams object from readerOffset on, until the handle is loaded or
+	// closed.
+	reader       *storage.Reader
+	readerOffset int64
+	// loadMu lets parallel ReadAt calls, which [io.ReaderAt] allows, share one
+	// download.
+	loadMu     sync.Mutex
+	loaded     bool
+	closed     bool
 	content    []byte
-	offset     int64
 	isDir      bool
 	size       int64
 	modTime    time.Time
@@ -124,8 +141,17 @@ func (f *gcsFile) Read(p []byte) (int, error) {
 	if f.isDir {
 		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrInvalid)
 	}
-	if len(f.content) == 0 {
-		return 0, io.EOF
+	if f.reader != nil && f.offset == f.readerOffset {
+		n, err := f.reader.Read(p)
+		f.offset += int64(n)
+		f.readerOffset += int64(n)
+		if err != nil && err != io.EOF {
+			err = ufserrors.NewPathError(types.OpRead, f.name, err)
+		}
+		return n, err
+	}
+	if err := f.load(types.OpRead); err != nil {
+		return 0, err
 	}
 	if f.offset >= int64(len(f.content)) {
 		return 0, io.EOF
@@ -135,9 +161,59 @@ func (f *gcsFile) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// load downloads the whole object into content, once, and lets go of the
+// stream. A handle with no object behind it has nothing to load.
+func (f *gcsFile) load(op types.OpType) error {
+	f.loadMu.Lock()
+	defer f.loadMu.Unlock()
+	if f.closed {
+		return ufserrors.NewPathError(op, f.name, fs.ErrClosed)
+	}
+	if f.loaded || f.object == nil {
+		return nil
+	}
+	if f.readerOffset != 0 {
+		_ = f.closeReader() //nolint:errcheck // what was left of the stream is not wanted
+	}
+	if f.reader == nil {
+		reader, err := f.object.NewReader(f.fsys.ctx)
+		if err != nil {
+			return ufserrors.NewPathError(op, f.name, err)
+		}
+		f.reader = reader
+	}
+	content := bytes.NewBuffer(make([]byte, 0, f.size+bytes.MinRead))
+	_, err := content.ReadFrom(f.reader)
+	// A failed read is reported again by the reader's Close.
+	if closeErr := f.closeReader(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return ufserrors.NewPathError(op, f.name, err)
+	}
+	f.content = content.Bytes()
+	f.loaded = true
+	return nil
+}
+
+func (f *gcsFile) closeReader() error {
+	if f.reader == nil {
+		return nil
+	}
+	reader := f.reader
+	f.reader, f.readerOffset = nil, 0
+	return reader.Close()
+}
+
 func (f *gcsFile) ReadAt(p []byte, off int64) (int, error) {
 	if f.isDir {
 		return 0, ufserrors.NewPathError(types.OpReadAt, f.name, fs.ErrInvalid)
+	}
+	if off < 0 {
+		return 0, ufserrors.NewPathError(types.OpReadAt, f.name, fmt.Errorf("offset=%d is before start of file: %w", off, fs.ErrInvalid))
+	}
+	if err := f.load(types.OpReadAt); err != nil {
+		return 0, err
 	}
 	if off >= int64(len(f.content)) {
 		return 0, io.EOF
@@ -170,7 +246,11 @@ func (f *gcsFile) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekCurrent:
 		f.offset += offset
 	case io.SeekEnd:
-		f.offset = int64(len(f.content)) + offset
+		size := f.size
+		if f.loaded {
+			size = int64(len(f.content))
+		}
+		f.offset = size + offset
 	default:
 		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
 	}
@@ -188,7 +268,8 @@ func (f *gcsFile) Close() error {
 		f.writer = nil
 		return w.Close()
 	}
-	return nil
+	f.closed = true
+	return f.closeReader()
 }
 
 func (f *gcsFile) ReadDir(n int) ([]fs.DirEntry, error) {
@@ -265,33 +346,43 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	// Use path.Join (not gcsJoin) so backslash characters are not normalized
 	// to forward slashes — invalid fs.FS paths must not resolve to real objects.
 	objPath := path.Join(fsys.baseDir, name)
-	bkt := fsys.client.Bucket(fsys.bucket)
+	object := fsys.client.Bucket(fsys.bucket).Object(objPath)
 
-	attrs, err := bkt.Object(objPath).Attrs(fsys.ctx)
-	if err == nil {
-		rc, err := bkt.Object(objPath).NewReader(fsys.ctx)
+	attrs, err := object.Attrs(fsys.ctx)
+	if errors.Is(err, storage.ErrObjectNotExist) {
+		dir, err := fsys.openDir(name)
 		if err != nil {
-			return nil, ufserrors.NewPathError(types.OpOpen, name, err)
+			return nil, err
 		}
-		content, err := io.ReadAll(rc)
-		closeErr := rc.Close()
-		if err != nil || closeErr != nil {
-			return nil, ufserrors.Join(ufserrors.NewPathError(types.OpOpen, name, err), closeErr)
-		}
-		return &gcsFile{
-			name:    name,
-			content: content,
-			isDir:   false,
-			size:    attrs.Size,
-			modTime: attrs.Updated,
-			fsys:    fsys,
-		}, nil
+		return dir, nil
 	}
-	if !errors.Is(err, storage.ErrObjectNotExist) {
+	if err != nil {
 		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
+	f := &gcsFile{
+		name:    name,
+		object:  object.Generation(attrs.Generation),
+		size:    attrs.Size,
+		modTime: attrs.Updated,
+		fsys:    fsys,
+	}
+	f.reader, err = f.object.NewReader(fsys.ctx)
+	if err != nil {
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
+	}
+	if f.reader.Attrs.Decompressed {
+		// The stored size says nothing about where the content ends, which Seek
+		// has to know.
+		if err := f.load(types.OpOpen); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
+}
 
-	// Not a file — check if it's a virtual directory (has objects under it).
+// openDir answers a handle on the virtual directory name, which exists when
+// there are objects under it.
+func (fsys *gcsFS) openDir(name string) (*gcsFile, error) {
 	entries, err := fsys.listDir(name)
 	if err != nil {
 		return nil, ufserrors.NewPathError(types.OpOpen, name, err)

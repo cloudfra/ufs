@@ -29,10 +29,8 @@
 package uri
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -165,13 +163,11 @@ func AddParameter(u *url.URL, param, value string) (*url.URL, error) {
 }
 
 // OptionsParam is the URI query parameter that holds the decorators of a file
-// system, in the order they are applied. Its value is the decorator list as a
-// JSON array, e.g. ufs.options=[{"readOnly":true}], see [Option]. The YAML flow
-// form the parameter was written in before, [{readOnly: true}], is one of the
-// shapes it still reads. A query parameter written without the "ufs." prefix
-// names a mount point inside the file system rather than a setting of it, so the
-// parameter carries that prefix, and an un-prefixed "options" pair is left
-// exactly where it is.
+// system, in the order they are applied. Its value is the decorator list in
+// YAML flow form, e.g. ufs.options=[{readOnly: true}], see [Option]. A query
+// parameter written without the "ufs." prefix names a mount point inside the
+// file system rather than a setting of it, so the parameter carries that
+// prefix, and an un-prefixed "options" pair is left exactly where it is.
 const OptionsParam = "ufs.options"
 
 // Option configures one decorator of a file system. In YAML it is a mapping
@@ -302,47 +298,24 @@ func optionQueryPair(rawQuery string) *httputil.QueryPair {
 // encodeOptions renders opts as a single-line YAML flow sequence, e.g.
 // [{readOnly: true}, {fault: {errorRate: 0.25}}].
 func encodeOptions(opts []Option) (encoded string, err error) {
-	// A marshaller of the caller's own can panic on a value yaml.v3 cannot
-	// represent (e.g. channels and funcs), which is reported as an error.
+	// yaml panics on values it cannot represent (e.g. channels and funcs),
+	// which is reported as an error instead.
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-
-	// yaml.v3 does not write every string as text that reads back as that
-	// string: " #\n" comes back as "", "\nx" as "x", and either inside a list
-	// is written as a comment beside an empty value. So the configuration is
-	// first taken apart into plain maps, slices and scalars that hold its
-	// strings unchanged, and encoding/json writes those: one line, every string
-	// escaped exactly. The key names come from the decorator's yaml struct
-	// tags, so the text names what [ufs.DecodeOptions] reads a configuration
-	// by, and JSON text is one of the shapes yaml.v3 reads, so a URI written
-	// before this, with its keys unquoted, still reads.
-	written := make([]Option, len(opts))
-	list := make([]map[string]any, len(opts))
-	for at, opt := range opts {
-		value, err := optionValue(reflect.ValueOf(opt.Config))
-		if err != nil {
-			return "", fmt.Errorf("the configuration of %q cannot be held in a URI, %w", opt.Name, err)
-		}
-		written[at] = Option{Name: opt.Name, Config: value}
-		list[at] = map[string]any{opt.Name: value}
-	}
-	text, err := json.Marshal(list)
+	// The list is written as flow from the start: no string inside a flow
+	// collection becomes a block scalar, which yaml.v3 does not always read
+	// back as it was (" #\n" reads as "").
+	data, err := yaml.Marshal(struct {
+		Options []Option `yaml:",flow"`
+	}{opts})
 	if err != nil {
-		return "", fmt.Errorf("the configuration of a file system decorator, %w", err)
+		return "", err
 	}
-	encoded = string(text)
-
-	// Writing this text and reading it back is what the mount code does next,
-	// so it is done once here: a configuration that still does not say what it
-	// was handed over as is refused, rather than recorded as a shorter one.
-	read, err := decodeOptions(encoded)
-	if err != nil {
-		return "", fmt.Errorf("the options written as %q cannot be read back, %w", encoded, err)
-	}
-	if err := sameOptions(written, read); err != nil {
+	encoded = strings.TrimSpace(strings.TrimPrefix(string(data), "options:"))
+	if _, err := decodeOptions(encoded); err != nil {
 		return "", err
 	}
 	return encoded, nil

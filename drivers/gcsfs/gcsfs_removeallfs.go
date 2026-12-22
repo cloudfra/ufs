@@ -62,7 +62,10 @@ func (fsys *gcsFS) removeTree(name string) error {
 		listPrefix = objPath + "/"
 	}
 
-	it := bkt.Objects(fsys.ctx, &storage.Query{Prefix: listPrefix})
+	it, err := fsys.listObjects(&storage.Query{Prefix: listPrefix})
+	if err != nil {
+		return ufserrors.NewPathError(types.OpRemoveAll, name, err)
+	}
 	for {
 		attrs, err := it.Next()
 		if errors.Is(err, iterator.Done) {

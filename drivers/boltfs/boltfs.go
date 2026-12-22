@@ -552,7 +552,7 @@ func (fsys *boltFS) Open(name string) (fs.File, error) {
 		}
 		file = &boltFile{
 			fsys: fsys,
-			File: buffile.New(name, bytes.Clone(rec.content), rec.mode, rec.modTime),
+			File: buffile.NewMemFile(name, bytes.Clone(rec.content), rec.mode, rec.modTime),
 		}
 		return nil
 	})

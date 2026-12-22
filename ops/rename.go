@@ -19,8 +19,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"slices"
 
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
@@ -46,7 +49,9 @@ func Rename(fsys types.WriteFS, oldPath, newPath string) error {
 // removing it from src. The paths must have passed pathutil.ValidateRename
 // when src and dst are the same file system.
 //
-// A failed copy is removed. When removing a file from src fails, the copy is
+// A name that is taken is refused with [fs.ErrExist], also when somebody takes it
+// while the copy is under way, as far as dst can create a file exclusively. A
+// failed copy is removed, except for what somebody else put into it. When removing a file from src fails, the copy is
 // removed too, so only the original remains. When removing a directory from
 // src fails, the copy is kept, as part of the original may already be gone.
 func RenameByCopy(src types.WriteFS, oldPath string, dst types.WriteFS, newPath string) error {
@@ -60,8 +65,9 @@ func RenameByCopy(src types.WriteFS, oldPath string, dst types.WriteFS, newPath 
 		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 
-	if err := copyTree(src, oldPath, dst, newPath, info); err != nil {
-		return ufserrors.Join(ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err), dst.RemoveAll(newPath))
+	c := &treeCopier{src: src, dst: dst}
+	if err := c.copyTree(oldPath, newPath, info); err != nil {
+		return ufserrors.Join(ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err), c.undo())
 	}
 	if info.IsDir() {
 		if err := src.RemoveAll(oldPath); err != nil {
@@ -75,17 +81,32 @@ func RenameByCopy(src types.WriteFS, oldPath string, dst types.WriteFS, newPath 
 	return nil
 }
 
+// treeCopier copies between two file systems and remembers what it created, so
+// that taking a copy back leaves alone what others created next to it.
+type treeCopier struct {
+	src, dst types.WriteFS
+	// created lists the names in dst that the copy made, in the order it made
+	// them.
+	created []string
+}
+
 // copyTree copies the file or directory oldPath in src, described by info, to
 // newPath in dst.
-func copyTree(src types.WriteFS, oldPath string, dst types.WriteFS, newPath string, info fs.FileInfo) error {
+func (c *treeCopier) copyTree(oldPath, newPath string, info fs.FileInfo) error {
 	switch {
 	case info.Mode().IsRegular():
-		return copyFile(src, oldPath, dst, newPath)
+		return c.copyFile(oldPath, newPath)
 	case info.IsDir():
-		if err := dst.MkdirAll(newPath, info.Mode().Perm()); err != nil {
+		if _, err := c.dst.Lstat(newPath); err == nil {
+			return ufserrors.NewPathError(types.OpMkdir, newPath, fs.ErrExist)
+		} else if !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		entries, err := src.ReadDir(oldPath)
+		if err := c.dst.MkdirAll(newPath, info.Mode().Perm()); err != nil {
+			return err
+		}
+		c.created = append(c.created, newPath)
+		entries, err := c.src.ReadDir(oldPath)
 		if err != nil {
 			return err
 		}
@@ -94,7 +115,7 @@ func copyTree(src types.WriteFS, oldPath string, dst types.WriteFS, newPath stri
 			if err != nil {
 				return err
 			}
-			if err := copyTree(src, path.Join(oldPath, entry.Name()), dst, path.Join(newPath, entry.Name()), entryInfo); err != nil {
+			if err := c.copyTree(path.Join(oldPath, entry.Name()), path.Join(newPath, entry.Name()), entryInfo); err != nil {
 				return err
 			}
 		}
@@ -105,18 +126,31 @@ func copyTree(src types.WriteFS, oldPath string, dst types.WriteFS, newPath stri
 }
 
 // copyFile copies the regular file oldPath in src to newPath in dst.
-func copyFile(src types.WriteFS, oldPath string, dst types.WriteFS, newPath string) (err error) {
-	r, err := src.Open(oldPath)
+func (c *treeCopier) copyFile(oldPath, newPath string) (err error) {
+	r, err := c.src.Open(oldPath)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		err = ufserrors.Join(err, r.Close())
 	}()
-	w, err := dst.Create(newPath)
+	w, err := polyfills.OpenFile(c.dst, newPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
 	if err != nil {
 		return err
 	}
+	c.created = append(c.created, newPath)
 	_, err = io.Copy(w, r)
 	return ufserrors.Join(err, w.Close())
+}
+
+// undo removes what the copy created, the last name first. Remove refuses a
+// directory that somebody else has put something into, which keeps it.
+func (c *treeCopier) undo() error {
+	var errs []error
+	for _, name := range slices.Backward(c.created) {
+		if err := c.dst.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return ufserrors.Join(errs...)
 }

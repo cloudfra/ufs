@@ -25,7 +25,7 @@ var _ types.SymlinkFS = (*grpcFS)(nil)
 
 // Symlink creates newname as a symbolic link to oldname.
 func (fsys *grpcFS) Symlink(oldname string, newname string) error {
-	return fsys.pathCall("symlink", newname, func() error {
+	return fsys.pathCall(types.OpSymlink, newname, func() error {
 		_, err := fsys.client.Symlink(fsys.ctx, &proto.SymlinkRequest{Target: oldname, Name: newname})
 		return err
 	})

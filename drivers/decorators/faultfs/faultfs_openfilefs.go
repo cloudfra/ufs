@@ -29,7 +29,7 @@ import (
 // [Open] uses, and then opens with [polyfills.OpenFile], which uses the wrapped
 // file system's own OpenFile when it has one.
 func (fsys *faultFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
-	if err := fsys.maybeInjectFault("open", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	return polyfills.OpenFile(fsys.inner, name, flag, perm)

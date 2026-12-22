@@ -264,10 +264,10 @@ func copyFileFSInvalidPath(t *testing.T, _ Args, createFSFunc func(t *testing.T)
 		for _, p := range invalidPaths {
 			t.Run(p, func(t *testing.T) {
 				t.Run("src", func(t *testing.T) {
-					ufsTesting.AssertInvalidPathError(t, p, fsys.CopyFile(p, "good.txt"), "copy")
+					ufsTesting.AssertInvalidPathError(t, p, fsys.CopyFile(p, "good.txt"), types.OpCopy)
 				})
 				t.Run("dest", func(t *testing.T) {
-					ufsTesting.AssertInvalidPathError(t, p, fsys.CopyFile("good.txt", p), "copy")
+					ufsTesting.AssertInvalidPathError(t, p, fsys.CopyFile("good.txt", p), types.OpCopy)
 				})
 			})
 		}

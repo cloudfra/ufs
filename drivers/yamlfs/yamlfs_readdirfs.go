@@ -21,20 +21,21 @@ import (
 	"io/fs"
 	"slices"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *yamlFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := pathutil.Validate("readdir", name); err != nil {
+	if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	entry, err := fsys.lookup(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("readdir", name, err)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, err)
 	}
 	if !entry.info.IsDir() {
-		return nil, ufserrors.NewPathError("readdir", name, errNotDir)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, errNotDir)
 	}
 	return slices.Clone(entry.entries), nil
 }

@@ -21,6 +21,7 @@ package boltfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	bolt "go.etcd.io/bbolt"
@@ -28,9 +29,9 @@ import (
 
 func (fsys *boltFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("readdir", name); err != nil {
+	if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	var entries []fs.DirEntry
@@ -43,7 +44,7 @@ func (fsys *boltFS) ReadDir(name string) ([]fs.DirEntry, error) {
 		return err
 	})
 	if err != nil {
-		return nil, ufserrors.NewPathError("readdir", name, err)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, err)
 	}
 	return entries, nil
 }

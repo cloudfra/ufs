@@ -27,25 +27,25 @@ import (
 
 func (fsys *memFS) Remove(name string) error {
 	if fsys.isClosed() {
-		return ufserrors.NewPathError("remove", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
 	if name == pathutil.CwdPath {
-		return ufserrors.NewPathError("remove", name, fs.ErrPermission)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrPermission)
 	}
 	fsys.mu.Lock()
 	defer fsys.mu.Unlock()
 	node, ok := fsys.nodes[name]
 	if !ok {
-		return ufserrors.NewPathError("remove", name, fs.ErrNotExist)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrNotExist)
 	}
 	if node.isDir {
 		prefix := name + "/"
 		for key := range fsys.nodes {
 			if strings.HasPrefix(key, prefix) {
-				return ufserrors.NewPathError("remove", name, ufserrors.ErrDirNotEmpty)
+				return ufserrors.NewPathError(types.OpRemove, name, ufserrors.ErrDirNotEmpty)
 			}
 		}
 	}

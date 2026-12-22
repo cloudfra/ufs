@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/pathutil"
@@ -75,4 +76,17 @@ func loadTestAssets(tb testing.TB) map[string][]byte {
 		tb.Fatalf("loadTestAssets: %v", err)
 	}
 	return result
+}
+
+// newMemFS returns a memory file system opened as ufs.New opens one, closed and
+// checked when the test ends. The FUSE node tests and the ProjFS tests both
+// use it, so it lives here, in a file every platform builds.
+func newMemFS(t *testing.T) types.WriteFS {
+	t.Helper()
+	fsys, err := ufs.New(t.Context(), "memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(validateClose(t, fsys))
+	return fsys
 }

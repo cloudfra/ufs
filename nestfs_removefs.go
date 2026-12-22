@@ -20,11 +20,12 @@ package ufs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *nestFS) Remove(name string) error {
-	if err := fsys.validPath("remove", name); err != nil {
+	if err := fsys.validPath(types.OpRemove, name); err != nil {
 		return err
 	}
 	mountFS, subName, err := fsys.getFSAndSubpath(name)
@@ -36,7 +37,7 @@ func (fsys *nestFS) Remove(name string) error {
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return ufserrors.NewPathError("remove", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemove, name, fs.ErrClosed)
 	}
 	err = mountFS.fsys.Remove(subName)
 	mountFS.mu.RUnlock()

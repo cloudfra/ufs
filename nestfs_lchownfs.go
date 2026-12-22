@@ -26,7 +26,7 @@ var _ types.LchownFS = (*nestFS)(nil)
 
 // Lchown is [types.LchownFS].
 func (fsys *nestFS) Lchown(name string, uid int, gid int) error {
-	return fsys.onLeaf("lchown", name, func(leaf types.WriteFS, sub string) error {
+	return fsys.onLeaf(types.OpLchown, name, func(leaf types.WriteFS, sub string) error {
 		return polyfills.Lchown(leaf, sub, uid, gid)
 	})
 }

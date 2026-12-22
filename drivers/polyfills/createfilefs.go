@@ -15,7 +15,6 @@
 package polyfills
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 
@@ -23,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
-
-const createFileOp = "create"
 
 // createPerm is the mode the emulation asks for when it creates a file. Create
 // takes no permission bits, so an emulated create has to choose the mode that a
@@ -48,16 +45,17 @@ const createPerm = fs.FileMode(0o666)
 // The emulation keeps the error contract of the native method. The root and any
 // other name that is not a valid file name are refused with an error wrapping
 // [fs.ErrInvalid] before anything is opened, and so is a name that already holds
-// a directory, which would otherwise be handed back as a writable handle. Like
-// [types.CreateFileFS], the emulation does not create missing parent
-// directories and reports whatever the file system says about them, and a
+// a directory, which would otherwise be handed back as a writable handle. A name
+// whose path runs through a regular file is refused as well, wrapping
+// [fs.ErrExist]. Like [types.CreateFileFS], the emulation does not create missing
+// parent directories and reports whatever the file system says about them, and a
 // failure of the underlying OpenFile reaches the caller as that file system
 // reports it.
 func Create(fsys fs.FS, name string) (types.File, error) {
 	if cFS, ok := fsys.(types.CreateFileFS); ok {
 		return cFS.Create(name)
 	}
-	if err := pathutil.ValidateFileName(createFileOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	// The write capability is probed before the name is queried, so a file
@@ -66,7 +64,7 @@ func Create(fsys fs.FS, name string) (types.File, error) {
 	if oFS, ok := fsys.(types.OpenFileFS); ok {
 		return createViaOpenFileFS(fsys, oFS, name)
 	}
-	return nil, ufserrors.NewUnimplemented(fsys, createFileOp)
+	return nil, ufserrors.NewUnimplemented(fsys, types.OpCreate)
 }
 
 // createViaOpenFileFS opens the file with an [types.OpenFileFS] for a file
@@ -74,16 +72,10 @@ func Create(fsys fs.FS, name string) (types.File, error) {
 // use: writable, created when it is missing and truncated when it is there,
 // which is what replacing any existing file means.
 func createViaOpenFileFS(fsys fs.FS, wFS types.OpenFileFS, name string) (types.File, error) {
-	info, err := fs.Stat(fsys, name)
-	if err == nil && info.IsDir() {
-		// A directory cannot hold the content the caller is about to write, so
-		// it is refused here rather than returned as a handle that fails when
-		// written to.
-		isADir := fmt.Errorf("%q is a directory, %w", name, fs.ErrInvalid)
-		return nil, ufserrors.NewPathError(createFileOp, name, isADir)
+	if err := CheckDirFileConflict(fsys, types.OpCreate, name, false); err != nil {
+		return nil, err
 	}
-	// A stat that fails for any other reason leaves the name unknown, which is
-	// not a reason to refuse the create: the file system decides when the file
-	// is opened.
+	// A name that cannot be queried leaves the check with nothing to report, so
+	// the file system gives its own reason when the file is opened.
 	return wFS.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, createPerm)
 }

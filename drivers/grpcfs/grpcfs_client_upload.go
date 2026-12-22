@@ -82,10 +82,10 @@ func (u *grpcUpload) Write(p []byte) (int, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.closed {
-		return 0, ufserrors.NewPathError("write", u.name, fs.ErrClosed)
+		return 0, ufserrors.NewPathError(types.OpWrite, u.name, fs.ErrClosed)
 	}
 	if u.failure != nil {
-		return 0, ufserrors.NewPathError("write", u.name, u.failure)
+		return 0, ufserrors.NewPathError(types.OpWrite, u.name, u.failure)
 	}
 	written := 0
 	for len(p) > 0 {
@@ -115,7 +115,7 @@ func (u *grpcUpload) sendLocked(data []byte) error {
 		if err != nil {
 			cancel()
 			u.failure = fromStatus(err)
-			return pathError("write", u.name, err)
+			return pathError(types.OpWrite, u.name, err)
 		}
 		u.stream, u.cancel = stream, cancel
 	}
@@ -130,7 +130,7 @@ func (u *grpcUpload) sendLocked(data []byte) error {
 	}
 	if err := u.stream.Send(frame); err != nil {
 		u.failure = fromStatus(err)
-		return pathError("write", u.name, err)
+		return pathError(types.OpWrite, u.name, err)
 	}
 	return nil
 }
@@ -140,19 +140,19 @@ func (u *grpcUpload) sendLocked(data []byte) error {
 // is read back through [grpcFS.ReadFile] or a handle from [grpcFS.Open] once
 // Close has run.
 func (u *grpcUpload) Read([]byte) (int, error) {
-	return 0, ufserrors.NewPathError("read", u.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpRead, u.name, fs.ErrInvalid)
 }
 
 // ReadAt is refused for the same reason Read is.
 func (u *grpcUpload) ReadAt([]byte, int64) (int, error) {
-	return 0, ufserrors.NewPathError("readat", u.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpReadAt, u.name, fs.ErrInvalid)
 }
 
 // Seek is refused: an upload only moves forward, so there is no position here to
 // move back to and rewrite from. A caller that has to change part of a file
 // writes the whole of it, which is what the rpc offers.
 func (u *grpcUpload) Seek(int64, int) (int64, error) {
-	return 0, ufserrors.NewPathError("seek", u.name, fs.ErrInvalid)
+	return 0, ufserrors.NewPathError(types.OpSeek, u.name, fs.ErrInvalid)
 }
 
 // Stat reports what the handle has made of the file so far rather than what the
@@ -191,7 +191,7 @@ func (u *grpcUpload) Close() error {
 		// Nothing was written: the server only makes the file once the whole
 		// stream is in, so a stream that ended early leaves no file behind, and
 		// the answer is the failure that ended it rather than success.
-		u.closeErr = pathError("close", u.name, u.failure)
+		u.closeErr = pathError(types.OpClose, u.name, u.failure)
 		return u.closeErr
 	}
 	if !u.started {
@@ -202,7 +202,7 @@ func (u *grpcUpload) Close() error {
 	}
 	if _, err := u.stream.CloseAndRecv(); err != nil {
 		u.failure = fromStatus(err)
-		u.closeErr = pathError("close", u.name, err)
+		u.closeErr = pathError(types.OpClose, u.name, err)
 		return u.closeErr
 	}
 	return nil

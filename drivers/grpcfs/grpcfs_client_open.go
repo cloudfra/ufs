@@ -21,6 +21,7 @@ package grpcfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
@@ -39,13 +40,13 @@ import (
 // when something asks it for a listing. It is also where a handle's size comes
 // from, so it can be seeked from its end before it has read anything.
 func (fsys *grpcFS) Open(name string) (fs.File, error) {
-	if err := fsys.closedErr("open", name); err != nil {
+	if err := fsys.closedErr(types.OpOpen, name); err != nil {
 		return nil, err
 	}
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
-	info, err := fsys.stat("open", name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
+	info, err := fsys.stat(types.OpOpen, name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
 	if err != nil {
 		return nil, err
 	}

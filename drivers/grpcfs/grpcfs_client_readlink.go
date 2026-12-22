@@ -18,21 +18,22 @@ package grpcfs
 // not on the wire at all, so reading one is the only link method here.
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
 
 // ReadLink reports the target stored in the symbolic link at name.
 func (fsys *grpcFS) ReadLink(name string) (string, error) {
-	if err := fsys.closedErr("readlink", name); err != nil {
+	if err := fsys.closedErr(types.OpReadLink, name); err != nil {
 		return "", err
 	}
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	resp, err := fsys.client.ReadLink(fsys.ctx, &proto.ReadLinkRequest{Name: name})
 	if err != nil {
-		return "", pathError("readlink", name, err)
+		return "", pathError(types.OpReadLink, name, err)
 	}
 	return resp.GetTarget(), nil
 }

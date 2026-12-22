@@ -14,28 +14,47 @@
 
 package types
 
-// BatchCreateFS is an optional interface for a file system that can write
-// several whole files as one atomic operation, such as a database that writes
-// them in one transaction. It is not embedded in [WriteFS]; call
-// [BatchCreate] to write a batch to any [WriteFS].
+// BatchCreateFS is an optional interface for a file system that writes several
+// whole files in one call, such as a database that carries them in one
+// transaction. It is not embedded in [WriteFS]; call [BatchCreate] to write a
+// batch to any [WriteFS]. Implementing it is an optimization, not a promise:
+// [BatchCreate] is best effort and may partially succeed, so a caller must
+// never assume a failed batch wrote nothing. See [BatchCreate] for the
+// guarantees that do hold.
 type BatchCreateFS interface {
 	SimpleFS
 
-	// BatchCreate writes every file in files, in order. Missing parent
+	// BatchCreate writes every file in files. Within the part a single file
+	// system writes, the files go in the order they appear in files; a file
+	// system that routes names to others may write each part separately, so
+	// the order across those parts is not the caller's order. Missing parent
 	// directories are created, an existing file is replaced, names must be
 	// unique within one batch, and an empty batch does nothing.
+	// [BatchFile.Perm] is applied where the file system can take a mode, and
+	// otherwise the file keeps whatever mode the file system chose.
 	//
 	// It returns an [*fs.PathError] for the first file that fails: one
 	// wrapping [fs.ErrInvalid] if its name is invalid, is the root or repeats
 	// a name earlier in files, one wrapping [fs.ErrClosed] if the file system
 	// is closed, and an error if its name or one of its parent paths is an
-	// existing directory or file of the wrong kind.
+	// existing directory or file of the wrong kind. The names are checked
+	// before anything is written, so a batch refused for its names leaves the
+	// file system unchanged.
 	//
-	// BatchCreate must be atomic: if it returns an error none of the files
-	// was written, and a reader sees either none or all of them. A file system
-	// that cannot guarantee this must not implement BatchCreateFS, so that
-	// [BatchCreate] falls back to Create. It must be safe to call from several
-	// goroutines, and an implementation may commit concurrent batches together.
+	// BatchCreate is best effort and may partially succeed: when it returns
+	// an error, any part of the batch may already be written. The order the
+	// writes happen in is the order a failure stops at, so which files a
+	// failed batch left written is not something a caller can predict from
+	// the list. A file system may commit the whole batch at once when its
+	// back end allows it, as boltFS does in one database transaction, and
+	// may write it a file at a time otherwise; a reader may see either, and
+	// may catch up while a failure is still being reported. A file system
+	// that routes names to others can write one batch to each file system
+	// that holds part of it, and the files already written to one stay
+	// written when a later file system refuses.
+	//
+	// It must be safe to call from several goroutines, and an implementation
+	// may commit concurrent batches together.
 	//
 	// A [Watcher] is notified as Create, MkdirAll and Close would notify it:
 	// [NotifyCreate] for each new directory and file and [NotifyWrite] for each

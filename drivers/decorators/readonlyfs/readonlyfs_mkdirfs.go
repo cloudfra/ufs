@@ -26,4 +26,4 @@ import (
 var _ types.MkdirFS = (*readOnlyFS)(nil)
 
 // Mkdir is refused.
-func (fsys *readOnlyFS) Mkdir(name string, _ fs.FileMode) error { return refuse("mkdir", name) }
+func (fsys *readOnlyFS) Mkdir(name string, _ fs.FileMode) error { return refuse(types.OpMkdir, name) }

@@ -22,13 +22,14 @@ import (
 	"fmt"
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *yamlFS) Rename(oldPath, newPath string) error {
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
-	return ufserrors.NewLinkError("rename", oldPath, newPath, fmt.Errorf("yamlFS is read-only, cannot rename %q: %w", oldPath, fs.ErrPermission))
+	return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fmt.Errorf("yamlFS is read-only, cannot rename %q: %w", oldPath, fs.ErrPermission))
 }

@@ -767,7 +767,7 @@ func TestValidateRename(t *testing.T) {
 		{oldPath: "a/b", newPath: "a/b/c/d", wantErr: fs.ErrInvalid},
 	}
 	for _, tc := range tests {
-		err := ValidateRename(tc.oldPath, tc.newPath)
+		err := ValidateRename("rename", tc.oldPath, tc.newPath)
 		if tc.wantErr == nil {
 			if err != nil {
 				t.Errorf("ValidateRename(%q, %q) = %v, want nil", tc.oldPath, tc.newPath, err)

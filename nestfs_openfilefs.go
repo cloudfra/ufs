@@ -51,7 +51,7 @@ func (fsys *nestFS) isMountPoint(name string) bool {
 // not a file, so every flag is refused there with [fs.ErrInvalid], and
 // [nestFS.Open] lists it.
 func (fsys *nestFS) OpenFile(name string, flag int, perm fs.FileMode) (types.File, error) {
-	if err := fsys.validPath("open", name); err != nil {
+	if err := fsys.validPath(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 
@@ -80,7 +80,7 @@ func (fsys *nestFS) OpenFile(name string, flag int, perm fs.FileMode) (types.Fil
 		mountFS.mu.RLock()
 		if mountFS.closed.Load() {
 			mountFS.mu.RUnlock()
-			return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 		}
 		f, err = polyfills.OpenFile(mountFS.fsys, subName, flag, perm)
 		mountFS.mu.RUnlock()
@@ -123,14 +123,14 @@ type nestDirFS struct {
 
 func (view nestDirFS) Stat(name string) (fs.FileInfo, error) {
 	if name != view.name {
-		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrNotExist}
+		return nil, &fs.PathError{Op: string(types.OpStat), Path: name, Err: fs.ErrNotExist}
 	}
 	return types.NewDirEntry(path.Base(view.name)), nil
 }
 
 func (view nestDirFS) Open(name string) (fs.File, error) {
 	if name != view.name {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		return nil, &fs.PathError{Op: string(types.OpOpen), Path: name, Err: fs.ErrNotExist}
 	}
 	return makeReadDirFile(view.fsys, view.name), nil
 }

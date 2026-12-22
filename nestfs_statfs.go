@@ -28,7 +28,7 @@ import (
 )
 
 func (fsys *nestFS) Stat(name string) (fs.FileInfo, error) {
-	if err := fsys.validPath("stat", name); err != nil {
+	if err := fsys.validPath(types.OpStat, name); err != nil {
 		return nil, err
 	}
 
@@ -43,7 +43,7 @@ func (fsys *nestFS) Stat(name string) (fs.FileInfo, error) {
 		mountFS.mu.RLock()
 		if mountFS.closed.Load() {
 			mountFS.mu.RUnlock()
-			return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 		}
 		info, err := cFsys.Stat(subName)
 		mountFS.mu.RUnlock()
@@ -68,7 +68,7 @@ func (fsys *nestFS) Stat(name string) (fs.FileInfo, error) {
 }
 
 func (fsys *nestFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := fsys.validPath("lstat", name); err != nil {
+	if err := fsys.validPath(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 
@@ -82,7 +82,7 @@ func (fsys *nestFS) Lstat(name string) (fs.FileInfo, error) {
 		mountFS.mu.RLock()
 		if mountFS.closed.Load() {
 			mountFS.mu.RUnlock()
-			return nil, ufserrors.NewPathError("lstat", name, fs.ErrClosed)
+			return nil, ufserrors.NewPathError(types.OpLstat, name, fs.ErrClosed)
 		}
 		info, err := cFsys.Lstat(subName)
 		mountFS.mu.RUnlock()

@@ -20,16 +20,17 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *archiveFS) ReadFile(name string) ([]byte, error) {
-	if err := pathutil.Validate("readfile", name); err != nil {
+	if err := pathutil.Validate(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("readfile", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, fs.ErrClosed)
 	}
 	content, err := fs.ReadFile(fsys.fsys, name)
 	if err != nil {

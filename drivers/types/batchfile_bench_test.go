@@ -36,7 +36,7 @@ func benchBatch(n int) []BatchFile {
 
 // validateBatchMapOnly is the all-sizes map form, kept to show where the
 // linear scan stops paying for itself.
-func validateBatchMapOnly(op string, files []BatchFile) error {
+func validateBatchMapOnly(op OpType, files []BatchFile) error {
 	seen := make(map[string]struct{}, len(files))
 	for _, file := range files {
 		if err := pathutil.ValidateFileName(op, file.Name); err != nil {
@@ -70,7 +70,7 @@ func BenchmarkValidateBatchFilesMapOnly(b *testing.B) {
 			files := benchBatch(n)
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := validateBatchMapOnly("batchCreate", files); err != nil {
+				if err := validateBatchMapOnly(OpBatchCreate, files); err != nil {
 					b.Fatal(err)
 				}
 			}

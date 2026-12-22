@@ -33,7 +33,7 @@ func Copy(srcFS fs.FS, srcFilename string, destFS fs.FS, destFilename string) er
 	}
 	copyDestFS, ok := destFS.(types.CreateFileFS)
 	if !ok {
-		return ufserrors.NewUnimplemented(destFS, "createfile")
+		return ufserrors.NewUnimplemented(destFS, types.OpCreateFile)
 	}
 
 	sfp, err := srcFS.Open(srcFilename)

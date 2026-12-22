@@ -22,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const chmodOp = "chmod"
-
 // Chmod sets the mode of the node at name to mode, keeping the contract of
 // [types.ChmodFS].
 //
@@ -35,9 +33,9 @@ func Chmod(fsys fs.FS, name string, mode fs.FileMode) error {
 	if cFS, ok := fsys.(types.ChmodFS); ok {
 		return cFS.Chmod(name, mode)
 	}
-	if err := pathutil.ValidateFileName(chmodOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpChmod, name); err != nil {
 		return err
 	}
 	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	return ufserrors.NewUnimplemented(fsys, chmodOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpChmod)
 }

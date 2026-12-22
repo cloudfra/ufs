@@ -64,24 +64,25 @@ func Split(name string) []string {
 
 // Validate returns an [fs.PathError] wrapping [fs.ErrInvalid] if name is not
 // an [fs.ValidPath].
-func Validate(op string, name string) error {
+func Validate(op ufserrors.OpType, name string) error {
 	if !fs.ValidPath(name) {
 		return ufserrors.NewPathError(op, name, fmt.Errorf("%q is not a valid path for %s, %w", name, runtime.GOOS, fs.ErrInvalid))
 	}
 	return nil
 }
 
-// ValidateRename checks the arguments of a rename from oldPath to newPath. It
-// returns an [fs.PathError] wrapping [fs.ErrInvalid] if either is not an
-// [fs.ValidPath], an [os.LinkError] wrapping [fs.ErrPermission] if either is
-// the root, and one wrapping [fs.ErrInvalid] if newPath is below oldPath,
-// since a directory cannot be moved into itself.
-func ValidateRename(oldPath string, newPath string) error {
-	if err := ValidateNamePair("rename", oldPath, newPath); err != nil {
+// ValidateRename checks the arguments of a rename from oldPath to newPath,
+// reporting them under op. It returns an [fs.PathError] wrapping
+// [fs.ErrInvalid] if either is not an [fs.ValidPath], an [os.LinkError]
+// wrapping [fs.ErrPermission] if either is the root, and one wrapping
+// [fs.ErrInvalid] if newPath is below oldPath, since a directory cannot be
+// moved into itself.
+func ValidateRename(op ufserrors.OpType, oldPath string, newPath string) error {
+	if err := ValidateNamePair(op, oldPath, newPath); err != nil {
 		return err
 	}
 	if strings.HasPrefix(newPath, oldPath+UnixSeparator) {
-		return ufserrors.NewLinkError("rename", oldPath, newPath, fmt.Errorf("cannot move %q into itself, %w", oldPath, fs.ErrInvalid))
+		return ufserrors.NewLinkError(op, oldPath, newPath, fmt.Errorf("cannot move %q into itself, %w", oldPath, fs.ErrInvalid))
 	}
 	return nil
 }
@@ -91,7 +92,7 @@ func ValidateRename(oldPath string, newPath string) error {
 // [fs.ErrInvalid] if either is not an [fs.ValidPath], and an [os.LinkError]
 // wrapping [fs.ErrPermission] if either is the root, which cannot be moved or
 // linked.
-func ValidateNamePair(op string, oldPath string, newPath string) error {
+func ValidateNamePair(op ufserrors.OpType, oldPath string, newPath string) error {
 	if err := Validate(op, oldPath); err != nil {
 		return err
 	}
@@ -107,7 +108,7 @@ func ValidateNamePair(op string, oldPath string, newPath string) error {
 // ValidateFileName checks that name can be the path of a file: it returns an
 // [fs.PathError] for op wrapping [fs.ErrInvalid] if name is not an
 // [fs.ValidPath] or is the root, which is always a directory.
-func ValidateFileName(op string, name string) error {
+func ValidateFileName(op ufserrors.OpType, name string) error {
 	if err := Validate(op, name); err != nil {
 		return err
 	}

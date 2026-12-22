@@ -19,13 +19,14 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *memFS) Stat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	if name == pathutil.CwdPath {
 		fsys.mu.RLock()
@@ -33,21 +34,21 @@ func (fsys *memFS) Stat(name string) (fs.FileInfo, error) {
 		fsys.mu.RUnlock()
 		return node.info(), nil
 	}
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	fsys.mu.RLock()
 	defer fsys.mu.RUnlock()
 	node, ok := fsys.nodes[name]
 	if !ok {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrNotExist)
 	}
 	return node.info(), nil
 }
 
 func (fsys *memFS) Lstat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("lstat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpLstat, name, fs.ErrClosed)
 	}
 	if name == pathutil.CwdPath {
 		fsys.mu.RLock()
@@ -55,14 +56,14 @@ func (fsys *memFS) Lstat(name string) (fs.FileInfo, error) {
 		fsys.mu.RUnlock()
 		return node.info(), nil
 	}
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	fsys.mu.RLock()
 	defer fsys.mu.RUnlock()
 	node, ok := fsys.nodes[name]
 	if !ok {
-		return nil, ufserrors.NewPathError("lstat", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpLstat, name, fs.ErrNotExist)
 	}
 	return node.info(), nil
 }

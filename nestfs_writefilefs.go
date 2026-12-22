@@ -30,7 +30,7 @@ var _ types.WriteFileFS = (*nestFS)(nil)
 // whole-file write through the nest would be an open with os.O_TRUNC and a
 // write, which shows readers an empty file in between.
 func (fsys *nestFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	if err := fsys.validPath("writefile", name); err != nil {
+	if err := fsys.validPath(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	mountFS, subName, err := fsys.getFSAndSubpath(name)
@@ -42,7 +42,7 @@ func (fsys *nestFS) WriteFile(name string, data []byte, perm fs.FileMode) error 
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return ufserrors.NewPathError("writefile", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpWriteFile, name, fs.ErrClosed)
 	}
 	err = polyfills.WriteFile(mountFS.fsys, subName, data, perm)
 	mountFS.mu.RUnlock()

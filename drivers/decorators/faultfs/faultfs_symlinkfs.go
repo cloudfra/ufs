@@ -26,7 +26,7 @@ var _ types.SymlinkFS = (*faultFS)(nil)
 
 // Symlink is [types.SymlinkFS].
 func (fsys *faultFS) Symlink(oldname string, newname string) error {
-	if err := fsys.maybeInjectFault("symlink", newname); err != nil {
+	if err := fsys.maybeInjectFault(types.OpSymlink, newname); err != nil {
 		return err
 	}
 	return polyfills.Symlink(fsys.inner, oldname, newname)

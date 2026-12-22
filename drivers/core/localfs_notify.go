@@ -40,22 +40,22 @@ var _ types.Watcher = (*localFS)(nil)
 // translating OS-native absolute paths back to root-relative, forward-slash
 // paths before invoking hook.
 func (fsys *localFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
-	if err := validLocalPath("watch", name); err != nil {
+	if err := validLocalPath(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 
 	absRoot := fsys.osFS.Name()
 	watchRoot, err := filepath.Abs(filepath.Join(absRoot, name))
 	if err != nil {
-		return nil, &fs.PathError{Op: "watch", Path: name, Err: err}
+		return nil, &fs.PathError{Op: string(types.OpWatch), Path: name, Err: err}
 	}
 
 	fi, err := osutil.Stat(watchRoot)
 	if err != nil {
-		return nil, &fs.PathError{Op: "watch", Path: name, Err: err}
+		return nil, &fs.PathError{Op: string(types.OpWatch), Path: name, Err: err}
 	}
 	if !fi.IsDir() {
-		return nil, &fs.PathError{Op: "watch", Path: name, Err: fs.ErrInvalid}
+		return nil, &fs.PathError{Op: string(types.OpWatch), Path: name, Err: fs.ErrInvalid}
 	}
 
 	w, err := fsnotify.NewWatcher()

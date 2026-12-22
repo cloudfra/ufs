@@ -86,36 +86,36 @@ var testPlainNames = []string{
 	"checkout/deploy/pass",
 }
 
-// testReadOps are the read operations a guard enforces, with the operation name
-// each reports in the error it returns.
+// testReadOps are the read operations a guard enforces, with the operation each
+// reports in the error it returns.
 var testReadOps = []struct {
 	name string
-	op   string
+	op   types.OpType
 	call func(fsys types.ReadFS, name string) error
 }{
 	{
 		name: "Open",
-		op:   "open",
+		op:   types.OpOpen,
 		call: func(fsys types.ReadFS, name string) error { _, err := fsys.Open(name); return err },
 	},
 	{
 		name: "ReadFile",
-		op:   "readfile",
+		op:   types.OpReadFile,
 		call: func(fsys types.ReadFS, name string) error { _, err := fsys.ReadFile(name); return err },
 	},
 	{
 		name: "Stat",
-		op:   "stat",
+		op:   types.OpStat,
 		call: func(fsys types.ReadFS, name string) error { _, err := fsys.Stat(name); return err },
 	},
 	{
 		name: "Lstat",
-		op:   "lstat",
+		op:   types.OpLstat,
 		call: func(fsys types.ReadFS, name string) error { _, err := fsys.Lstat(name); return err },
 	},
 	{
 		name: "ReadLink",
-		op:   "readlink",
+		op:   types.OpReadLink,
 		call: func(fsys types.ReadFS, name string) error { _, err := fsys.ReadLink(name); return err },
 	},
 }
@@ -174,7 +174,7 @@ func makeFixture(tb testing.TB) types.WriteFS {
 
 // assertDenied checks that err is the refusal of name by op, and that it stands
 // for want.
-func assertDenied(t *testing.T, op, name string, want error, err error) {
+func assertDenied(t *testing.T, op types.OpType, name string, want error, err error) {
 	t.Helper()
 
 	var pathErr *fs.PathError
@@ -182,7 +182,7 @@ func assertDenied(t *testing.T, op, name string, want error, err error) {
 		t.Errorf("%s(%q) = %v, want an error wrapping %v", op, name, err, want)
 		return
 	}
-	if pathErr.Op != op {
+	if types.OpType(pathErr.Op) != op {
 		t.Errorf("%s(%q) reported op %q, want %q", op, name, pathErr.Op, op)
 	}
 	if pathErr.Path != name {

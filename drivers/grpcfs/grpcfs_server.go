@@ -46,10 +46,11 @@ var errShutdown = status.Error(codes.Unavailable, "grpcfs: server is shut down")
 // receives as codes.Unimplemented. So the rpc surface is the same whatever the
 // file system carries, and a client sees what a caller in this process would
 // see from the polyfill. Watch answers only natively, because there is no
-// emulation of a change stream. [types.BatchCreateFS] has no rpc: it promises
-// all or none, which a client cannot know the served file system keeps when it
-// is built, so a client writes a batch one file at a time, as [ufs.BatchCreate]
-// does for any file system without the interface.
+// emulation of a change stream. [types.BatchCreateFS] has no rpc: its value is
+// a whole-batch fast path the served file system may or may not offer, which a
+// client cannot tell across the wire, so a client writes a batch one file at a
+// time, as the ops.BatchCreate fallback does for any file system without the
+// interface.
 //
 // Close and Release are deliberately not called here. The service has no rpc for
 // either — see the service comment — and a server cannot decide when every client

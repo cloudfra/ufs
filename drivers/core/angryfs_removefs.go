@@ -17,13 +17,14 @@ package core
 // Remove is [types.RemoveFS].
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *angryFS) Remove(name string) error {
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
-	return ufserrors.NewPathError("remove", name, errAngry)
+	return ufserrors.NewPathError(types.OpRemove, name, errAngry)
 }

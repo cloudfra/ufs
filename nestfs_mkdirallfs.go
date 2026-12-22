@@ -21,11 +21,12 @@ package ufs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *nestFS) MkdirAll(name string, perm fs.FileMode) error {
-	if err := fsys.validPath("mkdir", name); err != nil {
+	if err := fsys.validPath(types.OpMkdir, name); err != nil {
 		return err
 	}
 
@@ -39,7 +40,7 @@ func (fsys *nestFS) MkdirAll(name string, perm fs.FileMode) error {
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return ufserrors.NewPathError("mkdir", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpMkdir, name, fs.ErrClosed)
 	}
 	err = mountFS.fsys.MkdirAll(subName, perm)
 	mountFS.mu.RUnlock()

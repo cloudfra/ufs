@@ -12,14 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package core
-
-// GetAbsPath is [ufs.AbsPathGetter], which the temporary directory answers through the local file system behind it.
+package types
 
 import (
-	"github.com/cloudfra/ufs"
+	"io"
 )
 
-func (fsys *tempMountFS) GetAbsPath(name string) (string, error) {
-	return ufs.AbsPath(fsys.lfs, name)
+// ReadAtFile is a file handle that can be read at an offset without moving the
+// position of its next Read, as [io.ReaderAt] describes. It is embedded in
+// [File], and a handle that only promises reading may still implement it, so a
+// caller that reads at an offset asks for this interface. Whether a read that
+// fills p exactly at the end of the content also reports [io.EOF] is the
+// handle's choice, so callers that care check the count.
+type ReadAtFile interface {
+	ReadFile
+	io.ReaderAt
 }

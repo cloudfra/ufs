@@ -27,9 +27,9 @@ import (
 
 func (fsys *memFS) MkdirAll(name string, perm fs.FileMode) error {
 	if fsys.isClosed() {
-		return ufserrors.NewPathError("mkdir", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpMkdir, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("mkdir", name); err != nil {
+	if err := pathutil.Validate(types.OpMkdir, name); err != nil {
 		return err
 	}
 	fsys.mu.Lock()
@@ -37,7 +37,7 @@ func (fsys *memFS) MkdirAll(name string, perm fs.FileMode) error {
 
 	if name != pathutil.CwdPath {
 		if err := fsys.checkDirsLocked(name); err != nil {
-			return ufserrors.NewPathError("mkdir", name, err)
+			return ufserrors.NewPathError(types.OpMkdir, name, err)
 		}
 	}
 

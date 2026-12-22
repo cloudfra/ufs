@@ -26,4 +26,4 @@ import (
 var _ types.ChmodFS = (*readOnlyFS)(nil)
 
 // Chmod is refused.
-func (fsys *readOnlyFS) Chmod(name string, _ fs.FileMode) error { return refuse("chmod", name) }
+func (fsys *readOnlyFS) Chmod(name string, _ fs.FileMode) error { return refuse(types.OpChmod, name) }

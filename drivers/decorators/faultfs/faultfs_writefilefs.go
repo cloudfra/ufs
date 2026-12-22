@@ -29,7 +29,7 @@ var _ types.WriteFileFS = (*faultFS)(nil)
 
 // WriteFile is [types.WriteFileFS].
 func (fsys *faultFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	if err := fsys.maybeInjectFault("writefile", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	return polyfills.WriteFile(fsys.inner, name, data, perm)

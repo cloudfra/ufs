@@ -62,6 +62,50 @@ func newAngryFS(name string) (types.WriteFS, error) {
 	return ufs.New(context.Background(), name)
 }
 
+// unreadableRootFS cannot describe or read anything, the way a store that went
+// away cannot. The inner file system is a named field so that none of its
+// methods are promoted and only these two reach it: a walk of this fails where
+// the Stat of the directory it is rooted at fails.
+type unreadableRootFS struct{ inner fs.FS }
+
+func (f unreadableRootFS) Stat(string) (fs.FileInfo, error) {
+	return nil, &fs.PathError{Op: string(types.OpStat), Path: pathutil.CwdPath, Err: fs.ErrClosed}
+}
+
+func (f unreadableRootFS) Open(string) (fs.File, error) {
+	return nil, &fs.PathError{Op: string(types.OpOpen), Path: pathutil.CwdPath, Err: fs.ErrClosed}
+}
+
+// unreadableDirFS describes its directories but cannot read any of them, so a
+// walk of it gets past the Stat and fails where the ReadDir of the directory it
+// is rooted at fails.
+type unreadableDirFS struct{ inner fs.FS }
+
+func (f unreadableDirFS) Open(name string) (fs.File, error) { return f.inner.Open(name) }
+
+func (f unreadableDirFS) ReadDir(string) ([]fs.DirEntry, error) {
+	return nil, &fs.PathError{Op: string(types.OpReadDir), Path: pathutil.CwdPath, Err: fs.ErrClosed}
+}
+
+// setupRootTestFS returns a file system with one file, the content an unreadable
+// root would have hidden.
+func setupRootTestFS(t *testing.T) fs.FS {
+	t.Helper()
+	fsys := newTestMemFS(t)
+	if err := fsys.MkdirAll("dir", fs.ModePerm); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fsys.Create("a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := fsys.Close(); err != nil {
+			t.Errorf("Close() = %v", err)
+		}
+	})
+	return fsys
+}
+
 // testAssetsFS returns the test assets as the source of the Rsync tests. It
 // fails the test when the directory is missing or empty: os.DirFS does not
 // report a missing directory, and Rsync of nothing would pass every check.

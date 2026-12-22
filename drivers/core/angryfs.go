@@ -48,10 +48,10 @@ type angryFS struct {
 }
 
 func (fsys *angryFS) Open(name string) (fs.File, error) {
-	if err := pathutil.Validate("open", name); err != nil {
+	if err := pathutil.Validate(types.OpOpen, name); err != nil {
 		return nil, err
 	}
-	return nil, ufserrors.NewPathError("open", name, errAngry)
+	return nil, ufserrors.NewPathError(types.OpOpen, name, errAngry)
 }
 
 func (fsys *angryFS) Close() error {

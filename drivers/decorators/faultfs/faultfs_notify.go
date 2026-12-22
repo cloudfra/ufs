@@ -39,7 +39,7 @@ type watchFaultFS struct {
 // watch reports are not faulted: they are the wrapped file system's report of
 // what happened, not an operation that could fail.
 func (fsys *watchFaultFS) Watch(ctx context.Context, name string, hook types.NotifyHook) (io.Closer, error) {
-	if err := fsys.maybeInjectFault("watch", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpWatch, name); err != nil {
 		return nil, err
 	}
 	return fsys.watcher.Watch(ctx, name, hook)

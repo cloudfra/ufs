@@ -26,7 +26,7 @@ import (
 )
 
 func (fsys *nestFS) Create(name string) (types.File, error) {
-	if err := fsys.validPath("create", name); err != nil {
+	if err := fsys.validPath(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 
@@ -40,7 +40,7 @@ func (fsys *nestFS) Create(name string) (types.File, error) {
 	mountFS.mu.RLock()
 	if mountFS.closed.Load() {
 		mountFS.mu.RUnlock()
-		return nil, ufserrors.NewPathError("create", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fs.ErrClosed)
 	}
 	f, err := mountFS.fsys.Create(subName)
 	mountFS.mu.RUnlock()

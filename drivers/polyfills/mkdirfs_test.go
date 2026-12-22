@@ -77,6 +77,63 @@ func TestMkdir(t *testing.T) {
 			wantMkdirAlls: nil,
 		},
 		{
+			// The parent is a file, so MkdirAll must not be asked to try.
+			name: "a parent that is a file is refused",
+			wrap: func(s *store) fs.FS {
+				return mkdirAllFS{s}
+			},
+			seed: func(s *store) {
+				s.seedFile("a/b", "data")
+			},
+			dir:           "a/b/c",
+			wantErr:       `"a/b" is not a directory`,
+			wantDirs:      []string{"a"},
+			wantMkdirAlls: nil,
+		},
+		{
+			// The refusal names the blocking file, not the missing level below it.
+			name: "a file higher up is named",
+			wrap: func(s *store) fs.FS {
+				return mkdirAllFS{s}
+			},
+			seed: func(s *store) {
+				s.seedFile("a/b", "data")
+			},
+			dir:           "a/b/c/d",
+			wantErr:       `"a/b" is not a directory`,
+			wantDirs:      []string{"a"},
+			wantMkdirAlls: nil,
+		},
+		{
+			// A parent that cannot be inspected is not a missing parent.
+			name:          "a parent that cannot be inspected is passed through",
+			wrap:          func(s *store) fs.FS { return brokenMkdirAllFS{s} },
+			dir:           "a/b",
+			wantErr:       "permission denied",
+			wantDirs:      nil,
+			wantMkdirAlls: nil,
+		},
+		{
+			// The back end holds the name, so it gives the collision, not the emulation.
+			name:          "a name held by a regular file is refused by the back end",
+			wrap:          func(s *store) fs.FS { return mkdirAllFS{s} },
+			seed:          func(s *store) { s.seedFile("a/b", "data") },
+			dir:           "a/b",
+			wantErr:       "file already exists",
+			wantDirs:      []string{"a"},
+			wantMkdirAlls: []string{"a/b"},
+		},
+		{
+			// Pins a boundary rather than choosing it: [types.MkdirAllFS] allows a
+			// file system with no directory concept to accept the call.
+			name:          "a file system without real directories accepts a name held by a file",
+			wrap:          func(s *store) fs.FS { return noopMkdirAllFS{s} },
+			seed:          func(s *store) { s.seedFile("a/b", "data") },
+			dir:           "a/b",
+			wantDirs:      []string{"a"},
+			wantMkdirAlls: []string{"a/b"},
+		},
+		{
 			name:       "no mkdir interface at all",
 			wrap:       func(s *store) fs.FS { return plainFS{s} },
 			dir:        "a",
@@ -111,7 +168,8 @@ func TestMkdir(t *testing.T) {
 
 // TestMkdirMissingParentError pins the error shape [types.MkdirFS] documents
 // for a missing parent: an [fs.PathError] naming the refused path with the
-// "mkdir" op, so a caller can find the failed name without parsing the message.
+// "mkdir" op and wrapping [fs.ErrNotExist], which is what a local file system
+// answers, so a caller can find the failed name without parsing the message.
 func TestMkdirMissingParentError(t *testing.T) {
 	t.Parallel()
 
@@ -129,6 +187,9 @@ func TestMkdirMissingParentError(t *testing.T) {
 	}
 	if !strings.Contains(pathErr.Err.Error(), `"a" must be a directory to create "a/b"`) {
 		t.Errorf("Mkdir() inner error = %q, want it to name the missing parent", pathErr.Err)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Mkdir() = %v, want an error wrapping fs.ErrNotExist", err)
 	}
 	if created := createdDirs(s); created != nil {
 		t.Errorf("Mkdir() created %v, want nothing", created)

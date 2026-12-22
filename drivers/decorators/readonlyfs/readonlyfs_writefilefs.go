@@ -28,5 +28,5 @@ var _ types.WriteFileFS = (*readOnlyFS)(nil)
 
 // WriteFile is refused.
 func (fsys *readOnlyFS) WriteFile(name string, _ []byte, _ fs.FileMode) error {
-	return refuse("writefile", name)
+	return refuse(types.OpWriteFile, name)
 }

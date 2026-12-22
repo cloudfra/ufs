@@ -20,5 +20,9 @@
 // the device information a file system reports. The public constructors in the
 // ufs package, the individual drivers, and the ops helpers all program against
 // these types, so a driver that implements them composes with the rest of the
-// project.
+// project. A file handle is composed the same way a file system is: the
+// read-only [ReadFile] is the base the single-method capabilities [SeekFile],
+// [ReadAtFile], [WriteFile] and [WriteStringFile] embed, and [File] is their
+// sum. A handle may answer further capabilities on top of [File], such as
+// [WriteAtFile] and [TruncateFile].
 package types

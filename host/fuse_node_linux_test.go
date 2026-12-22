@@ -334,10 +334,11 @@ func TestFuseTruncateHandle(t *testing.T) {
 	}
 }
 
-// TestFuseTruncateUnsupported checks a driver whose handles cannot be
-// truncated: emptying a file by name is an O_TRUNC open and a size the file
-// has needs nothing, while any other truncate is ENOTSUP.
-func TestFuseTruncateUnsupported(t *testing.T) {
+// TestFuseTruncateMemFS checks truncate on memFS, whose buffered handles
+// carry Truncate: a truncate through the handle shrinks the file where it
+// stands and the file system observes it, a size the file has needs nothing,
+// and emptying a file by name stays an O_TRUNC open.
+func TestFuseTruncateMemFS(t *testing.T) {
 	t.Parallel()
 	fsys := newMemFS(t)
 	if err := writeFile(fsys, "f.txt", "abcdef"); err != nil {
@@ -353,14 +354,17 @@ func TestFuseTruncateUnsupported(t *testing.T) {
 	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE | fuse.FATTR_FH, Fh: fh, Size: 6}); !status.Ok() {
 		t.Errorf("Setattr(size 6, fh) of a 6-byte file = %v, want OK", status)
 	}
-	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE | fuse.FATTR_FH, Fh: fh, Size: 0}); status != fuse.ENOTSUP {
-		t.Errorf("Setattr(size 0, fh) = %v, want ENOTSUP", status)
+	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE | fuse.FATTR_FH, Fh: fh, Size: 2}); !status.Ok() {
+		t.Fatalf("Setattr(size 2, fh) = %v, want OK", status)
+	}
+	if data, err := fs.ReadFile(fsys, "f.txt"); err != nil || string(data) != "ab" {
+		t.Errorf("ReadFile after Setattr(size 2, fh) = %q, %v, want %q", data, err, "ab")
+	}
+	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE | fuse.FATTR_FH, Fh: fh, Size: 0}); !status.Ok() {
+		t.Errorf("Setattr(size 0, fh) = %v, want OK", status)
 	}
 	r.release(node, fh)
 
-	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE, Size: 2}); status != fuse.ENOTSUP {
-		t.Errorf("Setattr(size 2) = %v, want ENOTSUP", status)
-	}
 	if _, status := r.setattr(fuse.SetAttrInCommon{InHeader: header(node), Valid: fuse.FATTR_SIZE, Size: 0}); !status.Ok() {
 		t.Fatalf("Setattr(size 0) = %v, want OK", status)
 	}

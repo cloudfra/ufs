@@ -20,6 +20,7 @@ import (
 	"log/slog"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/fsutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -27,6 +28,9 @@ import (
 // The parent directory of destFilename must already exist. The destination file
 // is created (or truncated) via [types.WriteFS]. An error from closing the
 // destination file is returned, since the copy may not have been persisted.
+//
+// Like cp, a copy that fails partway leaves what it wrote. Wrap destFS with
+// [github.com/cloudfra/ufs/drivers/wrappers/wholefs] to leave nothing.
 func Copy(srcFS fs.FS, srcFilename string, destFS fs.FS, destFilename string) error {
 	if copyFS, ok := srcFS.(types.CopyFileFS); ok && types.SameFS(srcFS, destFS) {
 		return copyFS.CopyFile(srcFilename, destFilename)
@@ -50,10 +54,8 @@ func Copy(srcFS fs.FS, srcFilename string, destFS fs.FS, destFilename string) er
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(dfp, sfp); err != nil {
-		return ufserrors.Join(err, dfp.Close())
-	}
+	_, err = io.Copy(dfp, sfp)
 	// Backends that buffer writes (object stores, databases) only persist the
 	// data on Close, so a failed Close is a failed copy.
-	return dfp.Close()
+	return fsutil.FinishWrite(dfp, err)
 }

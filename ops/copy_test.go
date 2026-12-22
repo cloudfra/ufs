@@ -17,8 +17,11 @@ package ops_test
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"testing"
 
+	"github.com/cloudfra/ufs/drivers/decorators/readonlyfs"
+	ufsdriversTesting "github.com/cloudfra/ufs/drivers/testing"
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/ops"
@@ -233,5 +236,68 @@ func TestCopyNonComparableFileSystem(t *testing.T) {
 	}
 	if string(data) != "hello world" {
 		t.Errorf("copy content = %q, want %q", data, "hello world")
+	}
+}
+
+// TestCopyToAWrapperOfTheSource checks that a wrapper around the destination is
+// asked even though the source could copy to the data below it directly.
+func TestCopyToAWrapperOfTheSource(t *testing.T) {
+	fsys := newTestLocalFS(t)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+	ufsdriversTesting.WriteFile(t, fsys, "f", "content")
+
+	if err := ops.Copy(fsys, "f", readonlyfs.New(fsys), "copy"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Copy() to a read-only file system = %v, want ErrPermission", err)
+	}
+	if _, err := fsys.Stat("copy"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(copy) = %v, want ErrNotExist", err)
+	}
+	if err := ops.Copy(readonlyfs.New(fsys), "f", fsys, "copy"); err != nil {
+		t.Errorf("Copy() from a read-only file system = %v, want nil", err)
+	}
+}
+
+// guardFS stands for a wrapper that keeps the file f from being read, and that
+// offers CopyFile like the file system it wraps.
+type guardFS struct{ types.WriteFS }
+
+func (fsys guardFS) Open(name string) (fs.File, error) {
+	if name == "f" {
+		return nil, fs.ErrPermission
+	}
+	return fsys.WriteFS.Open(name)
+}
+
+func (fsys guardFS) CopyFile(srcPath, _ string) error {
+	return &fs.PathError{Op: "copyfile", Path: srcPath, Err: fs.ErrPermission}
+}
+
+func TestCopyFromAWrapperOfTheDestination(t *testing.T) {
+	fsys := newTestLocalFS(t)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+	ufsdriversTesting.WriteFile(t, fsys, "f", "content")
+	if err := ops.Copy(guardFS{fsys}, "f", fsys, "copy"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Copy() from a guarded file system = %v, want ErrPermission", err)
+	}
+	if _, err := fsys.Stat("copy"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(copy) = %v, want ErrNotExist", err)
+	}
+}
+
+func TestCopyOntoItself(t *testing.T) {
+	for name, newFS := range map[string]func(testing.TB) types.WriteFS{"local": newTestLocalFS, "memory": newTestMemFS} {
+		t.Run(name, func(t *testing.T) {
+			fsys := newFS(t)
+			t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+			ufsdriversTesting.WriteFile(t, fsys, "f", "content")
+			for _, src := range []fs.FS{fsys, readonlyfs.New(fsys)} {
+				if err := ops.Copy(src, "f", fsys, "f"); !errors.Is(err, fs.ErrExist) {
+					t.Errorf("Copy() of a file onto itself from %T = %v, want ErrExist", src, err)
+				}
+			}
+			if data, err := fsys.ReadFile("f"); err != nil || string(data) != "content" {
+				t.Errorf("the file = %q, %v, want it unchanged", data, err)
+			}
+		})
 	}
 }

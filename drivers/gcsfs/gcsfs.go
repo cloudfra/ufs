@@ -592,7 +592,7 @@ func parseGCSPath(p string, op types.OpType) (string, string, error) {
 		return "", "", ufserrors.NewPathError(op, raw, fmt.Errorf("'%s' does not have a bucket name", raw))
 	}
 	if len(parts) == 2 {
-		return parts[0], parts[1], nil
+		return parts[0], strings.TrimSuffix(parts[1], "/"), nil
 	}
 	return parts[0], "", nil
 }

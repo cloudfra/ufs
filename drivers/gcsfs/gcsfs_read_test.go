@@ -273,3 +273,15 @@ func TestReadOneGeneration(t *testing.T) {
 		t.Errorf("the rest of an object replaced while open = %d bytes, %v, want the %d of the object opened", len(got), err, len(content)-1)
 	}
 }
+
+func TestTrailingSlash(t *testing.T) {
+	client := CreateFakeGcsBackend(t)
+	fsys, err := makeGCSFSWithClient(t.Context(), client, "gs://first/dir/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, fsys)()
+	if entries, err := fsys.ReadDir("."); err != nil || len(entries) != 4 {
+		t.Errorf("ReadDir(.) of gs://first/dir/ = %v, %v, want the 4 entries of gs://first/dir", entries, err)
+	}
+}

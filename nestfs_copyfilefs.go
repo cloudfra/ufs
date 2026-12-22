@@ -22,7 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"reflect"
+	"log/slog"
 
 	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
@@ -87,7 +87,8 @@ func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 	if err := fsys.checkCopySource(srcPath); err != nil {
 		return err
 	}
-	if err := fsys.checkCopyDestination(dstPath, dst); err != nil {
+	stale, err := fsys.checkCopyDestination(dstPath, dst)
+	if err != nil {
 		return err
 	}
 	// The copy is grouped by the inner file systems its two ends resolve to.
@@ -108,7 +109,17 @@ func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 		}
 		return nil
 	})
-	return copyPathError(err, srcPath, srcLeaf.name, dstPath, dstLeaf.name)
+	if err != nil {
+		return copyPathError(err, srcPath, srcLeaf.name, dstPath, dstLeaf.name)
+	}
+	for _, mount := range stale {
+		// The copy itself succeeded, so a mount that cannot be closed here is
+		// left for a later close rather than reported as a failed copy.
+		if removeErr := mount.fsys.mounts.remove(mount.name); removeErr != nil {
+			slog.Warn("cannot unmount after copy", "path", mount.name, "error", removeErr)
+		}
+	}
+	return nil
 }
 
 // removeIfPresent removes name from fsys, a name that is already gone being no
@@ -137,49 +148,67 @@ func (fsys *nestFS) checkCopySource(srcPath string) error {
 // one that is taken, by a node or by the mounts the nest shows there, one
 // inside an archive's read-only content, and an archive name whose content
 // directory the archive would hide. levels is dstPath resolved by
-// renameLevels.
-func (fsys *nestFS) checkCopyDestination(dstPath string, levels []renameLevel) error {
+// renameLevels. It returns the archive mounts left at the name from a removed
+// file, which the copy has to unmount for its own content to be read.
+func (fsys *nestFS) checkCopyDestination(dstPath string, levels []renameLevel) ([]renameLevel, error) {
 	leaf := levels[len(levels)-1]
 	if leaf.fsys.inArchive {
-		return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("archive content cannot be changed, %w", fs.ErrPermission))
+		return nil, ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("archive content cannot be changed, %w", fs.ErrPermission))
 	}
+	var stale []renameLevel
 	for _, level := range levels {
 		if pathutil.IsCwd(level.name) {
 			// dstPath is the root of a mount, which is a directory.
-			return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is a mount point, %w", dstPath, fs.ErrExist))
+			return nil, ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is a mount point, %w", dstPath, fs.ErrExist))
 		}
 		for _, mounted := range level.fsys.mounts.mountsUnder(level.name) {
 			// An archive's auto-mount is the nest's own view of a file the
 			// file system holds, not a mount anyone made: it says nothing
 			// about whether the name is free, which the lookup below answers.
 			if !isArchiveMountPath(mounted) {
-				return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is mounted below it, %w", mounted, fs.ErrExist))
+				return nil, ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is mounted below it, %w", mounted, fs.ErrExist))
 			}
+			stale = append(stale, renameLevel{level.fsys, mounted})
+		}
+		if content := level.fsys.mounts.getMount(level.name + archiveDirExt); content != nil {
+			if !content.autoMounted {
+				return nil, ufserrors.NewPathError(types.OpCopy, dstPath,
+					fmt.Errorf("%q would hide the mount %q, %w", dstPath, dstPath+archiveDirExt, fs.ErrExist))
+			}
+			stale = append(stale, renameLevel{level.fsys, level.name + archiveDirExt})
 		}
 	}
 	if archive.IsMountablePath(leaf.name) {
-		if _, err := fsys.Lstat(dstPath + archiveDirExt); err == nil {
-			return ufserrors.NewPathError(types.OpCopy, dstPath,
+		// The file system below the nest is asked, because the nest would also
+		// show an auto-mount left from a removed archive.
+		err := withLeaves(leaf.fsys, leaf.fsys, func() error {
+			_, err := leaf.fsys.fsys.Lstat(leaf.name + archiveDirExt)
+			return err
+		})
+		if err == nil {
+			return nil, ufserrors.NewPathError(types.OpCopy, dstPath,
 				fmt.Errorf("%q would hide the existing directory %q, %w", dstPath, dstPath+archiveDirExt, fs.ErrExist))
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, ufserrors.NewPathError(types.OpCopy, dstPath, err)
 		}
 	}
 	if _, err := fsys.Lstat(dstPath); err == nil {
-		return ufserrors.NewPathError(types.OpCopy, dstPath, fs.ErrExist)
+		return nil, ufserrors.NewPathError(types.OpCopy, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return nil, err
 	}
-	return nil
+	return stale, nil
 }
 
 // withLeaves runs call inside the read sections of the one or two nests that
 // hold the copy's two ends, so neither nest's Close takes its file system away
-// during the copy. Two nests are always locked in the same order, by address,
-// so two copies running the opposite way cannot each hold one lock while a
-// Close waits on the other.
+// during the copy. Two nests are locked by seq, the order [nestFS.Rename] locks
+// its two in, so that no copy or rename running the opposite way can hold one
+// lock while a Close waits on the other.
 func withLeaves(a *nestFS, b *nestFS, call func() error) error {
 	first, second := a, b
-	if reflect.ValueOf(b).Pointer() < reflect.ValueOf(a).Pointer() {
-		first, second = b, a
+	if second.seq < first.seq {
+		first, second = second, first
 	}
 	first.mu.RLock()
 	defer first.mu.RUnlock()

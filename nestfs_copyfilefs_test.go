@@ -17,9 +17,12 @@ package ufs
 import (
 	"errors"
 	"io/fs"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudfra/ufs/drivers/types"
 	ufsTesting "github.com/cloudfra/ufs/testing"
@@ -257,4 +260,80 @@ func TestNestFSCopyFileRemovesAPartialCopy(t *testing.T) {
 		t.Fatal("CopyFile into a destination that breaks = nil, want the error")
 	}
 	assertNotExist(t, fsys, "broken/big.txt")
+}
+
+// TestNestFSCopyFileReplacesAStaleArchive copies an archive to the name of a
+// removed one whose content is still mounted: the mount is the nest's own and
+// says nothing about the name, and the new content is what is read afterwards.
+func TestNestFSCopyFileReplacesAStaleArchive(t *testing.T) {
+	t.Parallel()
+	for _, prefix := range []string{"", "m/", "n/", "n/deep/"} {
+		t.Run(prefix, func(t *testing.T) {
+			t.Parallel()
+			tree := newCopyTree(t)
+			old := prefix + "old.zip"
+			writeTestFile(t, tree.fsys, old, makeTestZip(t, "old"))
+			assertFileContent(t, tree.fsys, old+archiveDirExt+"/in.txt", "old")
+			ufsTesting.Must(t, tree.fsys.Remove(old))
+			if err := copyFile(tree.fsys, "data.zip", old); err != nil {
+				t.Fatalf("CopyFile(data.zip, %q) = %v, want nil", old, err)
+			}
+			assertFileContent(t, tree.fsys, old+archiveDirExt+"/in.txt", "in")
+		})
+	}
+}
+
+// TestNestFSCopyFileLockOrder checks that a copy between two nests locks them
+// by seq whichever way it runs. Rename does the same, and a copy with an order
+// of its own could deadlock with one while a Close waits.
+func TestNestFSCopyFileLockOrder(t *testing.T) {
+	t.Parallel()
+	first, second := mustNestFS(t, "memory://").(*nestFS), mustNestFS(t, "memory://").(*nestFS)
+	t.Cleanup(ufsTesting.ValidateClose(t, first))
+	t.Cleanup(ufsTesting.ValidateClose(t, second))
+	if first.seq > second.seq {
+		first, second = second, first
+	}
+	if reflect.ValueOf(first).Pointer() < reflect.ValueOf(second).Pointer() {
+		// The lower seq has to be at the higher address, or the test could not
+		// tell the two orders apart.
+		first.seq, second.seq = second.seq, first.seq
+		first, second = second, first
+	}
+	for _, pair := range [][2]*nestFS{{first, second}, {second, first}} {
+		// A writer holds the later nest, so the copy stops at whichever lock it
+		// takes second. The first nest must be the one it already holds.
+		second.mu.Lock()
+		done := make(chan error, 1)
+		go func() { done <- withLeaves(pair[0], pair[1], func() error { return nil }) }()
+		deadline := time.Now().Add(5 * time.Second)
+		for first.mu.TryLock() {
+			first.mu.Unlock()
+			if time.Now().After(deadline) {
+				t.Error("the nest with the lower seq is not locked first")
+				break
+			}
+			runtime.Gosched()
+		}
+		second.mu.Unlock()
+		if err := <-done; err != nil {
+			t.Errorf("withLeaves = %v, want nil", err)
+		}
+	}
+}
+
+// TestNestFSCopyFileKeepsAConfiguredContentMount checks that a mount the
+// caller made where an archive's content would go is not taken for a leftover:
+// the copy is refused and the mount stays.
+func TestNestFSCopyFileKeepsAConfiguredContentMount(t *testing.T) {
+	t.Parallel()
+	fsys, err := NewFSBuilder("memory://").MountFS("x.zip.d", mustBaseFS(t, "memory://")).Build(t.Context())
+	ufsTesting.Must(t, err)
+	t.Cleanup(ufsTesting.ValidateClose(t, fsys))
+	writeTestFile(t, fsys, "x.zip.d/keep.txt", []byte("keep"))
+	writeTestFile(t, fsys, "data.zip", makeTestZip(t, "in"))
+	if err := copyFile(fsys, "data.zip", "x.zip"); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("CopyFile(data.zip, x.zip) = %v, want %v", err, fs.ErrExist)
+	}
+	assertFileContent(t, fsys, "x.zip.d/keep.txt", "keep")
 }

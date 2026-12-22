@@ -54,6 +54,7 @@ var notFullFS = map[string]string{
 	"WriteFile":           "a capability of a file handle rather than a file system",
 	"WriteStringFile":     "a capability of a file handle rather than a file system",
 	"WriteAtFile":         "a capability of a file handle rather than a file system",
+	"StagedFile":          "a file handle rather than a file system",
 	"TruncateFile":        "a capability of a file handle rather than a file system",
 	"ReadDirFile":         "a directory handle rather than a file system",
 	"ListFilenames":       "an ops hint: ops.ListFiles walks with ReadDir without it",

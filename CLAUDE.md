@@ -53,6 +53,13 @@ is github.com/cloudfra/ufs.
 | Watcher       | Optional; recursive directory change notifications via Watch                                   |
 | BatchCreateFS | Optional; writes several whole files in one call via BatchCreate                               |
 
+`CreateStagedFS` (optional) replaces a file in one step: `CreateStaged` returns a
+`StagedFile` whose content takes the name only on `Close`, and which `Abort`
+drops. localFS and tempMountFS write a hidden `.ufs-staged-*` file and rename it,
+gcsFS gives up an upload, and nestFS passes it to the file system holding the
+name. It is the primitive below `drivers/wrappers/wholefs`; a driver has it only
+where its back end can replace a file in one step.
+
 ### Factory
 
 ```go

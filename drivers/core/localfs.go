@@ -41,6 +41,9 @@ var (
 	_ types.ChtimesFS   = (*localFS)(nil)
 	_ types.LinkFS      = (*localFS)(nil)
 	_ types.WriteFileFS = (*localFS)(nil)
+
+	_ types.CreateStagedFS = (*localFS)(nil)
+	_ types.CreateStagedFS = (*tempMountFS)(nil)
 )
 
 func init() {

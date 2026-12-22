@@ -72,6 +72,8 @@ const (
 	// [CreateFileFS]; the failure is about the interface, so it is spelled
 	// apart from the "create" of a CreateFile that was attempted and failed.
 	OpCreateFile OpType = "createfile"
+	// OpCreateStaged names CreateStaged.
+	OpCreateStaged OpType = "createstaged"
 	// OpBatchCreate names BatchCreate.
 	OpBatchCreate OpType = "batchcreate"
 	// OpMkdir names Mkdir, and MkdirAll's path errors too: a caller that needs

@@ -30,6 +30,7 @@ type fullFS interface {
 	ComparableFS
 	CopyFileFS
 	CreateFileFS
+	CreateStagedFS
 	DeviceInfoGetFS
 	ExternalPathGetFS
 	LchownFS

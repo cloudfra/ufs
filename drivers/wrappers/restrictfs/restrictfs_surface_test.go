@@ -29,9 +29,9 @@ import (
 var surface = []string{
 	"Chmod", "Chown", "Chtimes", "Close", "ClosestParent",
 	"CopyFile", "Create", "DeviceInfo", "ExternalPath", "Glob", "InnerFS",
-	"IsMountedArchiveDir", "IsSame", "Lchown", "Lstat", "Mkdir", "MkdirAll",
+	"IsMountedArchiveDir", "IsSame", "Lchown", "Link", "Lstat", "Mkdir", "MkdirAll",
 	"Open", "OpenFile", "ReadDir", "ReadFile", "ReadLink", "Release", "Remove",
-	"RemoveAll", "Rename", "Stat", "String", "URI", "Watch", "WriteFile",
+	"RemoveAll", "Rename", "Stat", "String", "Symlink", "URI", "Watch", "WriteFile",
 }
 
 // TestSurface keeps an interface of the inner file system from reaching a caller

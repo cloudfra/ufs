@@ -19,10 +19,12 @@
 // [ErrProtected]. The policy is separate from the wrapper: [SensitiveFilePolicy]
 // is the one it ships, and [Options] takes any other [Policy].
 //
-// The wrapper looks at every component of a path and refuses what it cannot tell
-// the target of: a symbolic link is restricted wherever it leads, and so is a
-// short name of Windows. An operation on a folder that would move or remove a
-// restricted entry with it is refused as well.
+// The wrapper decides by the entry a path leads to and not only by its spelling.
+// It follows symbolic links itself, and restricts a path whose entry it cannot
+// tell: one that leads out of the file system or in a circle, or a short name of
+// Windows. An operation on a folder that would move or remove a restricted entry
+// with it is refused as well. Hard links are entries of their own, each judged by
+// its own name.
 //
 // Put the wrapper outermost, around the file system that [ufs.New] returned. A
 // guard below a mount point does not see what a sibling mount or an archive
@@ -131,10 +133,15 @@ func (fsys *restrictFS) Close() error {
 // admit validates name and refuses it when it is restricted, and otherwise
 // reports the place it leads to.
 func (fsys *restrictFS) admit(op types.OpType, name string) (place, error) {
+	return fsys.admitWith(op, name, walk{fsys: fsys})
+}
+
+// admitWith is admit by a walk of the caller's choice.
+func (fsys *restrictFS) admitWith(op types.OpType, name string, w walk) (place, error) {
 	if err := pathutil.Validate(op, name); err != nil {
 		return place{}, err
 	}
-	place, err := fsys.resolve(op, name)
+	place, err := fsys.resolveWith(op, name, w)
 	if err != nil {
 		return place, err
 	}

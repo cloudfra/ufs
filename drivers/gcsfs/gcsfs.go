@@ -17,6 +17,9 @@
 //
 //	import _ "github.com/cloudfra/ufs/drivers/gcsfs"
 //
+// [CreateObject] writes an object with what a file system has no words for: its
+// content type and cache control, and the condition that nobody else wrote it.
+//
 // The implementation is split by the interface each method belongs to, one file
 // per interface: this one holds the file-system value, the handles and what
 // [types.SimpleFS] asks for, the siblings named gcsfs_<interface>.go hold the

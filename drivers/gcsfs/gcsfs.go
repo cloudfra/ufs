@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -89,6 +90,11 @@ type gcsFS struct {
 	// error, and a caller that serves the file system concurrently (a host
 	// mount or a grpc server) drains its own requests before it closes it.
 	closed atomic.Bool
+
+	// clientMu keeps Close from clearing the client's fields while listObjects
+	// reads them: [storage.Client.Close] writes a field that starting a listing
+	// reads without a lock. It is never held across a request.
+	clientMu sync.RWMutex
 }
 
 // gcsFile represents an opened GCS object for reading, a virtual directory, or
@@ -302,6 +308,17 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	}, nil
 }
 
+// listObjects starts a listing of the bucket, or reports [fs.ErrClosed] when
+// Close got there first.
+func (fsys *gcsFS) listObjects(query *storage.Query) (*storage.ObjectIterator, error) {
+	fsys.clientMu.RLock()
+	defer fsys.clientMu.RUnlock()
+	if fsys.closed.Load() {
+		return nil, fs.ErrClosed
+	}
+	return fsys.client.Bucket(fsys.bucket).Objects(fsys.ctx, query), nil
+}
+
 // listDir lists the immediate children of a virtual GCS directory.
 // name is the FS-relative path; pass "" or CwdPath for the root. Every caller
 // of it — openObject, statObject and removeObject — has already refused a
@@ -316,10 +333,13 @@ func (fsys *gcsFS) listDir(name string) ([]fs.DirEntry, error) {
 		listPrefix = path.Join(fsys.baseDir, name) + "/"
 	}
 
-	it := fsys.client.Bucket(fsys.bucket).Objects(fsys.ctx, &storage.Query{
+	it, err := fsys.listObjects(&storage.Query{
 		Prefix:    listPrefix,
 		Delimiter: "/",
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	var entries []fs.DirEntry
 	for {
@@ -361,6 +381,8 @@ func (fsys *gcsFS) Close() error {
 	if !fsys.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+	fsys.clientMu.Lock()
+	defer fsys.clientMu.Unlock()
 	return fsys.client.Close()
 }
 

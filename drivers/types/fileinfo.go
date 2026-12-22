@@ -19,6 +19,13 @@ import (
 	"time"
 )
 
+// FileInfo provides file metadata. It currently mirrors [fs.FileInfo] and is
+// defined as a separate interface to allow future extensions without breaking
+// callers.
+type FileInfo interface {
+	fs.FileInfo
+}
+
 var _ FileInfo = (*fileInfo)(nil)
 
 // NewFileInfo returns a [FileInfo] for the given attributes. The result reports

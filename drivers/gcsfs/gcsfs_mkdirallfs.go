@@ -19,11 +19,12 @@ package gcsfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *gcsFS) MkdirAll(name string, _ fs.FileMode) error {
-	if err := pathutil.Validate("mkdir", name); err != nil {
+	if err := pathutil.Validate(types.OpMkdir, name); err != nil {
 		return err
 	}
 	// GCS has no real directories; virtual directories emerge from object prefixes.

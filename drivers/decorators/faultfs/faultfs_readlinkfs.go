@@ -17,8 +17,12 @@ package faultfs
 // ReadLink is the [fs.ReadLinkFS] half of [types.ReadFS], faulted and
 // then delegated to the wrapped file system.
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *faultFS) ReadLink(name string) (string, error) {
-	if err := fsys.maybeInjectFault("readlink", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	return fsys.inner.ReadLink(name)

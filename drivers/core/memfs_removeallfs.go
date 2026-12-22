@@ -27,7 +27,7 @@ import (
 
 func (fsys *memFS) RemoveAll(name string) error {
 	if fsys.isClosed() {
-		return ufserrors.NewPathError("removeall", name, fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpRemoveAll, name, fs.ErrClosed)
 	}
 	if name == pathutil.CwdPath {
 		fsys.mu.Lock()
@@ -44,7 +44,7 @@ func (fsys *memFS) RemoveAll(name string) error {
 		}
 		return nil
 	}
-	if err := pathutil.Validate("removeall", name); err != nil {
+	if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
 		return err
 	}
 	fsys.mu.Lock()

@@ -30,25 +30,25 @@ import (
 
 func (fsys *boltFS) Stat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
-	return fsys.statPath("stat", name)
+	return fsys.statPath(types.OpStat, name)
 }
 
 func (fsys *boltFS) Lstat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("lstat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpLstat, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
-	return fsys.statPath("lstat", name)
+	return fsys.statPath(types.OpLstat, name)
 }
 
-func (fsys *boltFS) statPath(op, name string) (fs.FileInfo, error) {
+func (fsys *boltFS) statPath(op types.OpType, name string) (fs.FileInfo, error) {
 	var info fs.FileInfo
 	err := fsys.view(func(tx *bolt.Tx) error {
 		if name == pathutil.CwdPath {

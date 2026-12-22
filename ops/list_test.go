@@ -15,6 +15,7 @@
 package ops_test
 
 import (
+	"errors"
 	"io/fs"
 	"testing"
 
@@ -124,5 +125,45 @@ func TestListFilesInterface(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ListFiles() via interface mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestListUnreadableRoot checks that a listing of a directory the file system
+// cannot read is refused rather than answered with nothing in it, whether the
+// walk fails at the Stat or at the ReadDir of that directory. The directory a
+// listing is rooted at is the one entry it drops for being the root, which is
+// where it used to drop the failure too.
+func TestListUnreadableRoot(t *testing.T) {
+	inner := setupRootTestFS(t)
+
+	for _, broken := range []struct {
+		what string
+		fsys fs.FS
+	}{
+		{"cannot describe it", unreadableRootFS{inner}},
+		{"cannot read it", unreadableDirFS{inner}},
+	} {
+		for _, list := range []struct {
+			what string
+			call func(fs.FS, string) ([]string, error)
+		}{
+			{"List", ops.List},
+			{"ListFiles", ops.ListFiles},
+		} {
+			got, err := list.call(broken.fsys, pathutil.CwdPath)
+			if !errors.Is(err, fs.ErrClosed) {
+				t.Errorf("%s of a file system that %s = %q, %v, want %v",
+					list.what, broken.what, got, err, fs.ErrClosed)
+			}
+			if len(got) != 0 {
+				t.Errorf("%s of a file system that %s reported %q, want nothing",
+					list.what, broken.what, got)
+			}
+			var pathErr *fs.PathError
+			if errors.As(err, &pathErr) && pathErr.Path != pathutil.CwdPath {
+				t.Errorf("%s of a file system that %s named %q, want %q",
+					list.what, broken.what, pathErr.Path, pathutil.CwdPath)
+			}
+		}
 	}
 }

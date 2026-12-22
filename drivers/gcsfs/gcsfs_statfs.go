@@ -32,12 +32,12 @@ import (
 // a prefix rather than an object. A closed file system reports [fs.ErrClosed].
 func (fsys *gcsFS) Stat(name string) (fs.FileInfo, error) {
 	if name != pathutil.CwdPath {
-		if err := pathutil.Validate("stat", name); err != nil {
+		if err := pathutil.Validate(types.OpStat, name); err != nil {
 			return nil, err
 		}
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	return fsys.statObject(name)
 }
@@ -56,16 +56,16 @@ func (fsys *gcsFS) statObject(name string) (fs.FileInfo, error) {
 		return types.NewFileInfo(path.Base(name), attrs.Size, fs.ModePerm, attrs.Updated), nil
 	}
 	if !errors.Is(err, storage.ErrObjectNotExist) {
-		return nil, ufserrors.NewPathError("stat", name, err)
+		return nil, ufserrors.NewPathError(types.OpStat, name, err)
 	}
 
 	// Not a file — check if it's a virtual directory (has objects under it).
 	entries, listErr := fsys.listDir(name)
 	if listErr != nil {
-		return nil, ufserrors.NewPathError("stat", name, listErr)
+		return nil, ufserrors.NewPathError(types.OpStat, name, listErr)
 	}
 	if len(entries) == 0 {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrNotExist)
 	}
 	return types.NewFileInfo(path.Base(name), 0, fs.ModeDir|fs.ModePerm, time.Time{}), nil
 }
@@ -73,5 +73,5 @@ func (fsys *gcsFS) statObject(name string) (fs.FileInfo, error) {
 // Lstat is Stat with another op in its error.
 func (fsys *gcsFS) Lstat(name string) (fs.FileInfo, error) {
 	val, err := fsys.Stat(name)
-	return ufserrors.ChangePathErrorOp(val, err, "lstat")
+	return ufserrors.ChangePathErrorOp(val, err, types.OpLstat)
 }

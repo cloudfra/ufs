@@ -24,4 +24,4 @@ import (
 var _ types.LchownFS = (*readOnlyFS)(nil)
 
 // Lchown is refused.
-func (fsys *readOnlyFS) Lchown(name string, _ int, _ int) error { return refuse("lchown", name) }
+func (fsys *readOnlyFS) Lchown(name string, _ int, _ int) error { return refuse(types.OpLchown, name) }

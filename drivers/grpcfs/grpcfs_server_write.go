@@ -22,6 +22,7 @@ import (
 	"path"
 
 	"github.com/cloudfra/ufs/drivers/polyfills"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"github.com/cloudfra/ufs/proto"
@@ -159,7 +160,7 @@ func (s *Server) writeParent(name string) error {
 		// fs.ErrExist rather than a not-a-directory sentinel because that is the
 		// answer ufs file systems give for this name, memFS included, and what
 		// drivers/testing asks of a create under a file.
-		return ufserrors.NewPathError("writefile", name, fs.ErrExist)
+		return ufserrors.NewPathError(types.OpWriteFile, name, fs.ErrExist)
 	}
 	return nil
 }

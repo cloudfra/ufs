@@ -29,14 +29,14 @@ var _ types.LinkFS = (*grpcFS)(nil)
 
 // Link creates newname as a hard link to oldname.
 func (fsys *grpcFS) Link(oldname string, newname string) error {
-	if err := pathutil.ValidateNamePair("link", oldname, newname); err != nil {
+	if err := pathutil.ValidateNamePair(types.OpLink, oldname, newname); err != nil {
 		return err
 	}
 	if fsys.closed.Load() {
-		return ufserrors.NewLinkError("link", oldname, newname, fs.ErrClosed)
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, fs.ErrClosed)
 	}
 	if _, err := fsys.client.Link(fsys.ctx, &proto.LinkRequest{OldName: oldname, NewName: newname}); err != nil {
-		return ufserrors.NewLinkError("link", oldname, newname, fromStatus(err))
+		return ufserrors.NewLinkError(types.OpLink, oldname, newname, fromStatus(err))
 	}
 	return nil
 }

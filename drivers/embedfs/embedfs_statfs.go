@@ -21,12 +21,13 @@ package embedfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *embedFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	return fs.Stat(fsys.fsys, name)
@@ -35,5 +36,5 @@ func (fsys *embedFS) Stat(name string) (fs.FileInfo, error) {
 func (fsys *embedFS) Lstat(name string) (fs.FileInfo, error) {
 	// embed.FS contains no symlinks, so Lstat is identical to Stat.
 	val, err := fsys.Stat(name)
-	return ufserrors.ChangePathErrorOp(val, err, "lstat")
+	return ufserrors.ChangePathErrorOp(val, err, types.OpLstat)
 }

@@ -34,12 +34,15 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/storage"
 	"github.com/cloudfra/ufs"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/drivers/uri"
+	"github.com/cloudfra/ufs/internal/google"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 	"google.golang.org/api/googleapi"
@@ -87,6 +90,11 @@ type gcsFS struct {
 	// error, and a caller that serves the file system concurrently (a host
 	// mount or a grpc server) drains its own requests before it closes it.
 	closed atomic.Bool
+
+	// clientMu keeps Close from clearing the client's fields while listObjects
+	// reads them: [storage.Client.Close] writes a field that starting a listing
+	// reads without a lock. It is never held across a request.
+	clientMu sync.RWMutex
 }
 
 // gcsFile represents an opened GCS object for reading, a virtual directory, or
@@ -114,7 +122,7 @@ func (f *gcsFile) Stat() (fs.FileInfo, error) {
 
 func (f *gcsFile) Read(p []byte) (int, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("read", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpRead, f.name, fs.ErrInvalid)
 	}
 	if len(f.content) == 0 {
 		return 0, io.EOF
@@ -129,7 +137,7 @@ func (f *gcsFile) Read(p []byte) (int, error) {
 
 func (f *gcsFile) ReadAt(p []byte, off int64) (int, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("readat", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpReadAt, f.name, fs.ErrInvalid)
 	}
 	if off >= int64(len(f.content)) {
 		return 0, io.EOF
@@ -147,14 +155,14 @@ func (f *gcsFile) Write(p []byte) (int, error) {
 
 func (f *gcsFile) WriteString(s string) (int, error) {
 	if f.writer == nil {
-		return 0, ufserrors.NewPathError("write", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpWrite, f.name, fs.ErrInvalid)
 	}
 	return f.writer.Write([]byte(s))
 }
 
 func (f *gcsFile) Seek(offset int64, whence int) (int64, error) {
 	if f.isDir {
-		return 0, ufserrors.NewPathError("seek", f.name, fs.ErrInvalid)
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fs.ErrInvalid)
 	}
 	switch whence {
 	case io.SeekStart:
@@ -164,12 +172,12 @@ func (f *gcsFile) Seek(offset int64, whence int) (int64, error) {
 	case io.SeekEnd:
 		f.offset = int64(len(f.content)) + offset
 	default:
-		return 0, ufserrors.NewPathError("seek", f.name, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fmt.Errorf("offset=%d whence=%d: invalid whence: %w", offset, whence, fs.ErrInvalid))
 	}
 	if f.offset < 0 {
 		computed := f.offset
 		f.offset = 0
-		return 0, ufserrors.NewPathError("seek", f.name, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, computed, fs.ErrInvalid))
+		return 0, ufserrors.NewPathError(types.OpSeek, f.name, fmt.Errorf("offset=%d whence=%d: position %d is before start of file: %w", offset, whence, computed, fs.ErrInvalid))
 	}
 	return f.offset, nil
 }
@@ -185,7 +193,7 @@ func (f *gcsFile) Close() error {
 
 func (f *gcsFile) ReadDir(n int) ([]fs.DirEntry, error) {
 	if !f.isDir {
-		return nil, ufserrors.NewPathError("readdirent", f.name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDirEntry, f.name, fs.ErrInvalid)
 	}
 	all := f.dirEntries
 	if f.dirOffset >= len(all) {
@@ -207,7 +215,7 @@ func (f *gcsFile) ReadDir(n int) ([]fs.DirEntry, error) {
 
 func (f *gcsFile) Readdir(n int) ([]fs.FileInfo, error) {
 	if !f.isDir {
-		return nil, ufserrors.NewPathError("readdir", f.name, fs.ErrInvalid)
+		return nil, ufserrors.NewPathError(types.OpReadDir, f.name, fs.ErrInvalid)
 	}
 	entries, err := f.ReadDir(n)
 	if err != nil {
@@ -228,12 +236,12 @@ func (f *gcsFile) Readdir(n int) ([]fs.FileInfo, error) {
 // the objects under a prefix. A closed file system reports [fs.ErrClosed].
 func (fsys *gcsFS) Open(name string) (fs.File, error) {
 	if name != pathutil.CwdPath {
-		if err := pathutil.Validate("open", name); err != nil {
+		if err := pathutil.Validate(types.OpOpen, name); err != nil {
 			return nil, err
 		}
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	return fsys.openObject(name)
 }
@@ -244,7 +252,7 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	if name == pathutil.CwdPath {
 		entries, err := fsys.listDir("")
 		if err != nil {
-			return nil, ufserrors.NewPathError("open", pathutil.CwdPath, err)
+			return nil, ufserrors.NewPathError(types.OpOpen, pathutil.CwdPath, err)
 		}
 		return &gcsFile{
 			name:       pathutil.CwdPath,
@@ -263,12 +271,12 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 	if err == nil {
 		rc, err := bkt.Object(objPath).NewReader(fsys.ctx)
 		if err != nil {
-			return nil, ufserrors.NewPathError("open", name, err)
+			return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 		}
 		content, err := io.ReadAll(rc)
 		closeErr := rc.Close()
 		if err != nil || closeErr != nil {
-			return nil, ufserrors.Join(ufserrors.NewPathError("open", name, err), closeErr)
+			return nil, ufserrors.Join(ufserrors.NewPathError(types.OpOpen, name, err), closeErr)
 		}
 		return &gcsFile{
 			name:    name,
@@ -280,16 +288,16 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 		}, nil
 	}
 	if !errors.Is(err, storage.ErrObjectNotExist) {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 
 	// Not a file — check if it's a virtual directory (has objects under it).
 	entries, err := fsys.listDir(name)
 	if err != nil {
-		return nil, ufserrors.NewPathError("open", name, err)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, err)
 	}
 	if len(entries) == 0 {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrNotExist)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrNotExist)
 	}
 	return &gcsFile{
 		name:       name,
@@ -298,6 +306,17 @@ func (fsys *gcsFS) openObject(name string) (fs.File, error) {
 		fsys:       fsys,
 		// Zero modTime keeps virtual-directory stat consistent across calls.
 	}, nil
+}
+
+// listObjects starts a listing of the bucket, or reports [fs.ErrClosed] when
+// Close got there first.
+func (fsys *gcsFS) listObjects(query *storage.Query) (*storage.ObjectIterator, error) {
+	fsys.clientMu.RLock()
+	defer fsys.clientMu.RUnlock()
+	if fsys.closed.Load() {
+		return nil, fs.ErrClosed
+	}
+	return fsys.client.Bucket(fsys.bucket).Objects(fsys.ctx, query), nil
 }
 
 // listDir lists the immediate children of a virtual GCS directory.
@@ -314,10 +333,13 @@ func (fsys *gcsFS) listDir(name string) ([]fs.DirEntry, error) {
 		listPrefix = path.Join(fsys.baseDir, name) + "/"
 	}
 
-	it := fsys.client.Bucket(fsys.bucket).Objects(fsys.ctx, &storage.Query{
+	it, err := fsys.listObjects(&storage.Query{
 		Prefix:    listPrefix,
 		Delimiter: "/",
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	var entries []fs.DirEntry
 	for {
@@ -359,28 +381,55 @@ func (fsys *gcsFS) Close() error {
 	if !fsys.closed.CompareAndSwap(false, true) {
 		return nil
 	}
+	fsys.clientMu.Lock()
+	defer fsys.clientMu.Unlock()
 	return fsys.client.Close()
 }
 
 // New returns a file system for the gs://bucket/dir URI name, authenticating
-// with the default Google Cloud credentials. When no credentials are available
-// it falls back to unauthenticated access, which works for public buckets.
+// with the credential the URI names — ufs.credential or ufs.apiKey, resolved
+// by the chain internal/google shares with drivers/gdrivefs. With no such
+// parameter it uses the default Google Cloud credentials, and when those are
+// unavailable it falls back to unauthenticated access, which works for
+// public buckets.
 func New(ctx context.Context, name string) (types.WriteFS, error) {
 	return makeGCSFS(ctx, name)
 }
 
 func makeGCSFS(ctx context.Context, name string) (*gcsFS, error) {
-	gcsClient, err := storage.NewClient(ctx)
+	_, params, err := uri.RemoveParameter(name, []string{google.ParamCredential, google.ParamAPIKey})
 	if err != nil {
-		if strings.Contains(err.Error(), "credentials") {
-			noauthGCSClient, noauthErr := storage.NewClient(ctx, option.WithoutAuthentication())
-			if noauthErr != nil {
-				return nil, err
-			}
-			gcsClient = noauthGCSClient
-		} else {
+		return nil, err
+	}
+	settings := google.Settings{}
+	if settings.CredentialFile, _ = params[google.ParamCredential]; settings.CredentialFile == "" {
+		if _, ok := params[google.ParamCredential]; ok {
+			return nil, fmt.Errorf("parameter %q is empty, name the path of a credentials JSON file", google.ParamCredential)
+		}
+	}
+	if settings.APIKey, _ = params[google.ParamAPIKey]; settings.APIKey == "" {
+		if _, ok := params[google.ParamAPIKey]; ok {
+			return nil, fmt.Errorf("parameter %q is empty", google.ParamAPIKey)
+		}
+	}
+	clientOptions, source, err := google.Resolve(settings)
+	if err != nil {
+		return nil, err
+	}
+	gcsClient, err := storage.NewClient(ctx, clientOptions...)
+	if err != nil {
+		// Only the application default chain's failure to find a credential
+		// falls back to unauthenticated access: an explicitly named
+		// credential that cannot be used is an error, not a request to go
+		// anonymous.
+		if source != google.SourceADC || !strings.Contains(err.Error(), "credentials") {
 			return nil, err
 		}
+		noauthGCSClient, noauthErr := storage.NewClient(ctx, option.WithoutAuthentication())
+		if noauthErr != nil {
+			return nil, err
+		}
+		gcsClient = noauthGCSClient
 	}
 
 	return makeGCSFSWithClient(ctx, gcsClient, name)
@@ -394,7 +443,7 @@ func NewWithClient(ctx context.Context, gcsClient *storage.Client, name string) 
 }
 
 func makeGCSFSWithClient(ctx context.Context, gcsClient *storage.Client, name string) (*gcsFS, error) {
-	bucket, objectDir, err := parseGCSPath(name, "init")
+	bucket, objectDir, err := parseGCSPath(name, types.OpInit)
 	if err != nil {
 		return nil, err
 	}
@@ -437,7 +486,7 @@ func gcsJoin(parts ...string) string {
 	return prefix + path
 }
 
-func parseGCSPath(p string, op string) (string, string, error) {
+func parseGCSPath(p string, op types.OpType) (string, string, error) {
 	raw := p
 	// Strip query string before parsing bucket/prefix.
 	if idx := strings.IndexByte(p, '?'); idx >= 0 {

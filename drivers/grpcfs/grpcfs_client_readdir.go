@@ -20,6 +20,7 @@ package grpcfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
@@ -28,10 +29,10 @@ import (
 // listing the server answers at a time and keeping the order the server
 // answered them in, which is the order [fs.ReadDirFS] asks for.
 func (fsys *grpcFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := fsys.closedErr("readdir", name); err != nil {
+	if err := fsys.closedErr(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
-	if err := pathutil.Validate("readdir", name); err != nil {
+	if err := pathutil.Validate(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	var entries []fs.DirEntry
@@ -43,7 +44,7 @@ func (fsys *grpcFS) ReadDir(name string) ([]fs.DirEntry, error) {
 			Parent: name, PageSize: maxListPageSize, PageToken: token,
 		})
 		if err != nil {
-			return nil, pathError("readdir", name, err)
+			return nil, pathError(types.OpReadDir, name, err)
 		}
 		if entries == nil {
 			entries = make([]fs.DirEntry, 0, len(resp.GetFiles()))

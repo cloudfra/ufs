@@ -152,7 +152,7 @@ func newFaultFS(inner types.WriteFS, cfg Options) (types.WriteFS, error) {
 	return fsys, nil
 }
 
-func (fsys *faultFS) maybeInjectFault(op, name string) error {
+func (fsys *faultFS) maybeInjectFault(op types.OpType, name string) error {
 	if err := pathutil.Validate(op, name); err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func (fsys *faultFS) maybeInjectFault(op, name string) error {
 }
 
 func (fsys *faultFS) Open(name string) (fs.File, error) {
-	if err := fsys.maybeInjectFault("open", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpOpen, name); err != nil {
 		return nil, err
 	}
 	return fsys.inner.Open(name)

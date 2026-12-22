@@ -17,15 +17,16 @@ package keyguardfs
 // The [fs.ReadLinkFS] half of a guard.
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *keyGuardFS) ReadLink(name string) (string, error) {
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	if fsys.protected(name) {
-		return "", fsys.denied("readlink", name)
+		return "", fsys.denied(types.OpReadLink, name)
 	}
 
 	return fsys.inner.ReadLink(name)

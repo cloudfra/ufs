@@ -22,6 +22,8 @@ import (
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
+// URI returns the file:// form of the root path with the parameters that set
+// the options of fsys, so the URI reopens the same file system the same way.
 func (fsys *localFS) URI() (*url.URL, error) {
-	return &url.URL{Scheme: "file", Path: pathutil.CoerceUnix(fsys.osFS.Name())}, nil
+	return &url.URL{Scheme: "file", Path: pathutil.CoerceUnix(fsys.osFS.Name()), RawQuery: fsys.opts.query()}, nil
 }

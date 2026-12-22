@@ -408,7 +408,7 @@ func removeAllInvalidPaths(t *testing.T, createFSFunc func(t *testing.T) removeA
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				err := fsys.RemoveAll(name)
-				ufsTesting.AssertInvalidPathError(t, name, err, "removeall")
+				ufsTesting.AssertInvalidPathError(t, name, err, types.OpRemoveAll)
 				// AssertInvalidPathError checks the shape of the error only, so
 				// the sentinel is checked here too: a file system that walks an
 				// invalid name before validating it reports the same Op and Path

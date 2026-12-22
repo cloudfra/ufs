@@ -183,7 +183,7 @@ func (dm DeviceMap) Backing(mountPath string) DeviceInfo {
 }
 
 // DeviceInfoGet is an optional interface implemented by file systems that report
-// which device backs them, named like [URIGet] and [ExternalPathGet].
+// which device backs them, named like [URIGet] and [ExternalPathGetFS].
 type DeviceInfoGet interface {
 	// DeviceInfo returns a map of device-relative paths to the device that
 	// backs them. A key is a path that [io/fs.ValidPath] accepts, and the root

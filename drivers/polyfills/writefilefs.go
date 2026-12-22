@@ -23,8 +23,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const writeFileOp = "writefile"
-
 // WriteFile writes data to the file at name, creating it when it is missing and
 // truncating what was there before, and gives a newly created file the
 // permission bits in mode, keeping the contract of [types.WriteFileFS].
@@ -54,7 +52,7 @@ func WriteFile(fsys fs.FS, name string, data []byte, mode fs.FileMode) error {
 	if cFS, ok := fsys.(types.WriteFileFS); ok {
 		return cFS.WriteFile(name, data, mode)
 	}
-	if err := pathutil.ValidateFileName(writeFileOp, name); err != nil {
+	if err := pathutil.ValidateFileName(types.OpWriteFile, name); err != nil {
 		return err
 	}
 	// The flags are what the interface asks for in one call: writable, created
@@ -73,5 +71,5 @@ func WriteFile(fsys fs.FS, name string, data []byte, mode fs.FileMode) error {
 		}
 		return writeWhole(f, name, data)
 	}
-	return ufserrors.NewUnimplemented(fsys, writeFileOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpWriteFile)
 }

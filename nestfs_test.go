@@ -746,6 +746,49 @@ func TestNestFSStaleArchiveMountPruned(t *testing.T) {
 	}
 }
 
+// TestNestFSArchiveWithoutHostPath mounts an archive written into a base file
+// system that has no host path for it: the archive driver is handed the
+// nest's buffered handle for the zip and reads the archive through it.
+func TestNestFSArchiveWithoutHostPath(t *testing.T) {
+	t.Parallel()
+	fsys, err := newNestFS(t.Context(), "memory://")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ufsTesting.ValidateClose(t, fsys)()
+
+	zipPath := ufsTesting.ZipDir(t, testAssetsFilesDir)
+	data, err := osutil.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := fsys.Create("testassets.zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := fs.ReadDir(fsys, pathutil.CwdPath); err != nil {
+		t.Fatal(err)
+	}
+	got, err := fs.ReadFile(fsys, "testassets.zip.d/index.html")
+	if err != nil {
+		t.Fatalf("ReadFile(testassets.zip.d/index.html) = %v, want nil", err)
+	}
+	want, err := osutil.ReadFile(testAssetsFilesDir + "/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("index.html through the mounted archive = %q, want %q", got, want)
+	}
+}
+
 // TestNestFSMountParentDirectory covers a directory that exists only because
 // a file system is mounted below it: the base has no "a", but "a/b" is a
 // mount. ReadDir already listed "a"; Stat, Lstat and Open must agree.
@@ -1619,20 +1662,20 @@ func TestNestFSReadDirArchiveInArchiveIsStable(t *testing.T) {
 	}
 }
 
-// noHostPathFS is a file system that implements AbsPathGetter but has no host
-// path for any of its files.
+// noHostPathFS is a file system that implements [types.ExternalPathGetFS] but
+// has no host path for any of its files.
 type noHostPathFS struct {
 	types.WriteFS
 }
 
-func (noHostPathFS) GetAbsPath(name string) (string, error) {
-	return "", &fs.PathError{Op: "abspath", Path: name, Err: errors.ErrUnsupported}
+func (noHostPathFS) ExternalPath(name string) (string, error) {
+	return "", &fs.PathError{Op: string(types.OpExternalPath), Path: name, Err: errors.ErrUnsupported}
 }
 
 // TestNestFSMountArchiveWithoutHostPath checks that an archive is still
-// mounted when the base file system implements AbsPathGetter but has no host
-// path for it, as a tempMountFS over an archive does: the archives inside it
-// must be opened through a file.
+// mounted when the base file system implements [types.ExternalPathGetFS] but
+// has no host path for it, as a tempMountFS over an archive does: the archives
+// inside it must be opened through a file.
 func TestNestFSMountArchiveWithoutHostPath(t *testing.T) {
 	base := noHostPathFS{mustBaseFS(t, archiveURIPrefix+testAssetsArchivesDir+"/nested-testassets.zip")}
 	nfs := makeNestFS(t.Context(), base)

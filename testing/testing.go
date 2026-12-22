@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/google/go-cmp/cmp"
@@ -145,14 +146,14 @@ func RandomString(size int) string {
 
 // AssertInvalidPathError asserts that err is a *fs.PathError with the given Op
 // and Path.
-func AssertInvalidPathError(tb testing.TB, path string, err error, wantOp string) {
+func AssertInvalidPathError(tb testing.TB, path string, err error, wantOp types.OpType) {
 	tb.Helper()
 	if err == nil {
 		tb.Errorf("%s(%q) succeeded, want error", wantOp, path)
 		return
 	}
 	if perr, ok := err.(*fs.PathError); ok {
-		if wantOp != perr.Op {
+		if wantOp != types.OpType(perr.Op) {
 			tb.Errorf("fs.PathError.Op mismatch, got: %q, want: %q", perr.Op, wantOp)
 		}
 		if path != perr.Path {
@@ -283,7 +284,7 @@ type EmptyFS struct{}
 
 // Open returns an [fs.PathError] that wraps [fs.ErrNotExist].
 func (EmptyFS) Open(name string) (fs.File, error) {
-	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	return nil, &fs.PathError{Op: string(types.OpOpen), Path: name, Err: fs.ErrNotExist}
 }
 
 // ReadDirFiles returns the content of every file below the host directory

@@ -28,7 +28,7 @@ var _ types.ChtimesFS = (*grpcFS)(nil)
 // Chtimes changes the access and modification times of name. A zero time
 // leaves that time alone, and travels as an unset one.
 func (fsys *grpcFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	return fsys.pathCall("chtimes", name, func() error {
+	return fsys.pathCall(types.OpChtimes, name, func() error {
 		_, err := fsys.client.Chtimes(fsys.ctx, &proto.ChtimesRequest{
 			Name: name, AccessTime: toTimestamp(atime), ModificationTime: toTimestamp(mtime),
 		})

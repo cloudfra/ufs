@@ -25,14 +25,14 @@ import (
 )
 
 func (fsys *nullFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	return nullDirStat, nil
 }
 
 func (fsys *nullFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	isDir := pathutil.IsDirName(name)

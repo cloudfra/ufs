@@ -34,8 +34,6 @@ import (
 
 var _ types.CopyFileFS = (*nestFS)(nil)
 
-const copyOp = "copy"
-
 // CopyFile copies the regular file at srcPath to dstPath, which must not
 // exist.
 //
@@ -70,11 +68,11 @@ const copyOp = "copy"
 // reports fs.ErrInvalid. Either path being the root reports fs.ErrPermission.
 func (fsys *nestFS) CopyFile(srcPath string, dstPath string) error {
 	for _, name := range []string{srcPath, dstPath} {
-		if err := fsys.validPath(copyOp, name); err != nil {
+		if err := fsys.validPath(types.OpCopy, name); err != nil {
 			return err
 		}
 		if pathutil.IsCwd(name) {
-			return ufserrors.NewPathError(copyOp, name, fs.ErrPermission)
+			return ufserrors.NewPathError(types.OpCopy, name, fs.ErrPermission)
 		}
 	}
 	src, err := fsys.renameLevels(srcPath)
@@ -130,7 +128,7 @@ func (fsys *nestFS) checkCopySource(srcPath string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return ufserrors.NewPathError(copyOp, srcPath, fmt.Errorf("%q is not a regular file, %w", srcPath, fs.ErrInvalid))
+		return ufserrors.NewPathError(types.OpCopy, srcPath, fmt.Errorf("%q is not a regular file, %w", srcPath, fs.ErrInvalid))
 	}
 	return nil
 }
@@ -143,30 +141,30 @@ func (fsys *nestFS) checkCopySource(srcPath string) error {
 func (fsys *nestFS) checkCopyDestination(dstPath string, levels []renameLevel) error {
 	leaf := levels[len(levels)-1]
 	if leaf.fsys.inArchive {
-		return ufserrors.NewPathError(copyOp, dstPath, fmt.Errorf("archive content cannot be changed, %w", fs.ErrPermission))
+		return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("archive content cannot be changed, %w", fs.ErrPermission))
 	}
 	for _, level := range levels {
 		if pathutil.IsCwd(level.name) {
 			// dstPath is the root of a mount, which is a directory.
-			return ufserrors.NewPathError(copyOp, dstPath, fmt.Errorf("%q is a mount point, %w", dstPath, fs.ErrExist))
+			return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is a mount point, %w", dstPath, fs.ErrExist))
 		}
 		for _, mounted := range level.fsys.mounts.mountsUnder(level.name) {
 			// An archive's auto-mount is the nest's own view of a file the
 			// file system holds, not a mount anyone made: it says nothing
 			// about whether the name is free, which the lookup below answers.
 			if !isArchiveMountPath(mounted) {
-				return ufserrors.NewPathError(copyOp, dstPath, fmt.Errorf("%q is mounted below it, %w", mounted, fs.ErrExist))
+				return ufserrors.NewPathError(types.OpCopy, dstPath, fmt.Errorf("%q is mounted below it, %w", mounted, fs.ErrExist))
 			}
 		}
 	}
 	if archive.IsMountablePath(leaf.name) {
 		if _, err := fsys.Lstat(dstPath + archiveDirExt); err == nil {
-			return ufserrors.NewPathError(copyOp, dstPath,
+			return ufserrors.NewPathError(types.OpCopy, dstPath,
 				fmt.Errorf("%q would hide the existing directory %q, %w", dstPath, dstPath+archiveDirExt, fs.ErrExist))
 		}
 	}
 	if _, err := fsys.Lstat(dstPath); err == nil {
-		return ufserrors.NewPathError(copyOp, dstPath, fs.ErrExist)
+		return ufserrors.NewPathError(types.OpCopy, dstPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -190,7 +188,7 @@ func withLeaves(a *nestFS, b *nestFS, call func() error) error {
 		defer second.mu.RUnlock()
 	}
 	if first.closed.Load() || second.closed.Load() {
-		return ufserrors.NewPathError(copyOp, "", fs.ErrClosed)
+		return ufserrors.NewPathError(types.OpCopy, "", fs.ErrClosed)
 	}
 	return call()
 }

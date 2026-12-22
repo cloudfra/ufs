@@ -12,17 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package core
-
-// GetAbsPath is [ufs.AbsPathGetter], which [localFSInterface] asks beside [fs.GlobFS].
+package buffile
 
 import (
-	"path/filepath"
+	"io"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
-func (fsys *localFS) GetAbsPath(name string) (string, error) {
-	if err := validLocalPath("absPath", name); err != nil {
-		return "", err
+// Read reads from the current offset and advances it, returning [io.EOF]
+// once the offset reaches the end of the content.
+func (f *memFile) Read(p []byte) (int, error) {
+	if err := f.checkClosed(types.OpRead); err != nil {
+		return 0, err
 	}
-	return filepath.Abs(filepath.Join(fsys.osFS.Name(), name))
+	if f.offset >= int64(f.content.Len()) {
+		return 0, io.EOF
+	}
+	n := copy(p, f.content.Bytes()[f.offset:])
+	f.offset += int64(n)
+	return n, nil
 }

@@ -17,11 +17,12 @@ package core
 // Remove is [types.RemoveFS].
 
 import (
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *nullFS) Remove(name string) error {
-	if err := pathutil.Validate("remove", name); err != nil {
+	if err := pathutil.Validate(types.OpRemove, name); err != nil {
 		return err
 	}
 	return nil

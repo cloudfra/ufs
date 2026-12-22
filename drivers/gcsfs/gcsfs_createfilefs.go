@@ -28,11 +28,11 @@ import (
 // Create hands back a writer bound to the client. A closed file system reports
 // [fs.ErrClosed]; the writer itself belongs to the handle that Create returned.
 func (fsys *gcsFS) Create(name string) (types.File, error) {
-	if err := pathutil.Validate("create", name); err != nil {
+	if err := pathutil.Validate(types.OpCreate, name); err != nil {
 		return nil, err
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("create", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpCreate, name, fs.ErrClosed)
 	}
 	objPath := path.Join(fsys.baseDir, name)
 	w := fsys.client.Bucket(fsys.bucket).Object(objPath).NewWriter(fsys.ctx)

@@ -26,8 +26,8 @@ var _ types.CopyFileFS = (*readOnlyFS)(nil)
 
 // CopyFile is refused: the copy is a write to dstPath.
 func (fsys *readOnlyFS) CopyFile(srcPath string, dstPath string) error {
-	if err := pathutil.Validate("copy", srcPath); err != nil {
+	if err := pathutil.Validate(types.OpCopy, srcPath); err != nil {
 		return err
 	}
-	return refuse("copy", dstPath)
+	return refuse(types.OpCopy, dstPath)
 }

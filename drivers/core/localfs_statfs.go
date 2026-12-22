@@ -18,10 +18,12 @@ package core
 
 import (
 	"io/fs"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *localFS) Stat(name string) (fs.FileInfo, error) {
-	if err := validLocalPath("stat", name); err != nil {
+	if err := validLocalPath(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	fi, err := fsys.osFS.Stat(name)
@@ -32,7 +34,7 @@ func (fsys *localFS) Stat(name string) (fs.FileInfo, error) {
 }
 
 func (fsys *localFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := validLocalPath("lstat", name); err != nil {
+	if err := validLocalPath(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	fi, err := fsys.osFS.Lstat(name)

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/cloudfra/ufs/drivers/polyfills"
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 // The times belong to the file system being wrapped, so the request goes to
@@ -30,7 +31,7 @@ import (
 // change times rather than answered with a rewrite of the file, which would move
 // its modification time to now and leave its access time where it was.
 func (fsys *faultFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	if err := fsys.maybeInjectFault("chtimes", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpChtimes, name); err != nil {
 		return err
 	}
 	return polyfills.Chtimes(fsys.inner, name, atime, mtime)

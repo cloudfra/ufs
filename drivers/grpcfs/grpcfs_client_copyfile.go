@@ -32,21 +32,20 @@ var _ types.CopyFileFS = (*grpcFS)(nil)
 // travel to the client and back. Either end being the root is refused with
 // [fs.ErrPermission], as [types.CopyFileFS] asks.
 func (fsys *grpcFS) CopyFile(srcPath string, dstPath string) error {
-	const op = "copy"
-	if err := fsys.closedErr(op, srcPath); err != nil {
+	if err := fsys.closedErr(types.OpCopy, srcPath); err != nil {
 		return err
 	}
 	for _, name := range []string{srcPath, dstPath} {
-		if err := pathutil.Validate(op, name); err != nil {
+		if err := pathutil.Validate(types.OpCopy, name); err != nil {
 			return err
 		}
 		if name == pathutil.CwdPath {
-			return ufserrors.NewPathError(op, name, fs.ErrPermission)
+			return ufserrors.NewPathError(types.OpCopy, name, fs.ErrPermission)
 		}
 	}
 	_, err := fsys.client.CopyFile(fsys.ctx, &proto.CopyFileRequest{SourceName: srcPath, DestinationName: dstPath})
 	if err != nil {
-		return pathError(op, srcPath, err)
+		return pathError(types.OpCopy, srcPath, err)
 	}
 	return nil
 }

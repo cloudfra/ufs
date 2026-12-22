@@ -21,21 +21,22 @@ package grpcfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/proto"
 )
 
 // Stat reports the node at name, following a trailing symbolic link.
 func (fsys *grpcFS) Stat(name string) (fs.FileInfo, error) {
-	return fsys.stat("stat", name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
+	return fsys.stat(types.OpStat, name, proto.SymlinkHandling_SYMLINK_HANDLING_FOLLOW)
 }
 
 // Lstat reports the node at name, without following a trailing symbolic link.
 func (fsys *grpcFS) Lstat(name string) (fs.FileInfo, error) {
-	return fsys.stat("lstat", name, proto.SymlinkHandling_SYMLINK_HANDLING_NO_FOLLOW)
+	return fsys.stat(types.OpLstat, name, proto.SymlinkHandling_SYMLINK_HANDLING_NO_FOLLOW)
 }
 
-func (fsys *grpcFS) stat(op, name string, handling proto.SymlinkHandling) (fs.FileInfo, error) {
+func (fsys *grpcFS) stat(op types.OpType, name string, handling proto.SymlinkHandling) (fs.FileInfo, error) {
 	if err := fsys.closedErr(op, name); err != nil {
 		return nil, err
 	}

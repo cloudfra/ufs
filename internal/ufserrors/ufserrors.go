@@ -27,10 +27,16 @@ import (
 // children.
 var ErrDirNotEmpty = errors.New("directory not empty")
 
+// OpType names the operation a file-system error is about, the vocabulary of
+// the Op field of an [fs.PathError] and an [os.LinkError]. It is declared here,
+// below [github.com/cloudfra/ufs/drivers/types] which declares its constants,
+// so that the helpers here take an operation rather than a string.
+type OpType string
+
 // NewPathError returns an [fs.PathError] for op on name.
-func NewPathError(op string, name string, err error) error {
+func NewPathError(op OpType, name string, err error) error {
 	return &fs.PathError{
-		Op:   op,
+		Op:   string(op),
 		Path: name,
 		Err:  err,
 	}
@@ -39,7 +45,7 @@ func NewPathError(op string, name string, err error) error {
 // NewLinkError returns an [os.LinkError] for op from oldName to newName, the
 // error [os.Rename] returns. An [*fs.PathError] or [*os.LinkError] err is
 // unwrapped first, since the link error already names the paths.
-func NewLinkError(op, oldName, newName string, err error) error {
+func NewLinkError(op OpType, oldName, newName string, err error) error {
 	switch e := err.(type) {
 	case *fs.PathError:
 		err = e.Err
@@ -47,7 +53,7 @@ func NewLinkError(op, oldName, newName string, err error) error {
 		err = e.Err
 	}
 	return &os.LinkError{
-		Op:  op,
+		Op:  string(op),
 		Old: oldName,
 		New: newName,
 		Err: err,
@@ -57,9 +63,9 @@ func NewLinkError(op, oldName, newName string, err error) error {
 // ChangePathErrorOp sets Op to op when err is an [*fs.PathError], modifying
 // err in place, and returns val and err unchanged otherwise. It lets a method
 // that delegates to another (such as Lstat calling Stat) report its own op.
-func ChangePathErrorOp[T any](val T, err error, op string) (T, error) {
+func ChangePathErrorOp[T any](val T, err error, op OpType) (T, error) {
 	if perr, ok := err.(*fs.PathError); ok {
-		perr.Op = op
+		perr.Op = string(op)
 		return val, err
 	}
 	return val, err
@@ -98,6 +104,6 @@ func Join(errs ...error) error {
 // all. It wraps [errors.ErrUnsupported], so a caller can tell "not possible
 // here" apart from a failure of the operation, and a server can report it as
 // such (grpc's codes.Unimplemented, FUSE's ENOTSUP).
-func NewUnimplemented(fsys fs.FS, op string) error {
+func NewUnimplemented(fsys fs.FS, op OpType) error {
 	return fmt.Errorf("%q does not support %q: %w", fsys, op, errors.ErrUnsupported)
 }

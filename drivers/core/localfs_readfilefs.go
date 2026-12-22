@@ -16,8 +16,12 @@ package core
 
 // ReadFile is the [fs.ReadFileFS] half of [types.ReadFS].
 
+import (
+	"github.com/cloudfra/ufs/drivers/types"
+)
+
 func (fsys *localFS) ReadFile(name string) ([]byte, error) {
-	if err := validLocalPath("readfile", name); err != nil {
+	if err := validLocalPath(types.OpReadFile, name); err != nil {
 		return nil, err
 	}
 	return fsys.osFS.ReadFile(name)

@@ -14,30 +14,24 @@
 
 package types
 
-import (
-	"io"
-	"io/fs"
-)
-
-// FileInfo provides file metadata. It currently mirrors [fs.FileInfo] and is
-// defined as a separate interface to allow future extensions without breaking
-// callers.
-type FileInfo interface {
-	fs.FileInfo
-}
-
-// ReadFile is a read-only file handle. It satisfies [fs.File].
-type ReadFile interface {
-	fs.File
-}
-
-// File is a read-write file handle. It extends [ReadFile] with write, seek, and
-// random-read operations. All methods are safe to call at any time after the
-// file is opened; unlike bare [fs.File], no method returns a "not supported"
-// error.
+// File is a read-write file handle. It composes the read-only handle
+// [ReadFile] with the single-method capabilities that make a handle a full one:
+// it can move its own position ([SeekFile]), read at any offset without moving
+// that position ([ReadAtFile]), and write at its position ([WriteFile],
+// [WriteStringFile]). It is the handle the file-system interfaces here return
+// from Open, Create and OpenFile, so the composition also says what a driver
+// owes a caller: all methods are safe to call at any time after the file is
+// opened and, unlike bare [fs.File], no method returns a "not supported" error.
+//
+// A handle may answer more than this, and a caller that needs one of the extra
+// capabilities asks for it, the way it asks a file system for an optional
+// interface such as [CopyFileFS]: [WriteAtFile] writes at an offset and
+// [TruncateFile] changes the length. A handle opened on a directory is
+// described by [ReadDirFile] instead.
 type File interface {
 	ReadFile
-	io.ReadWriteSeeker
-	io.ReaderAt
-	io.StringWriter
+	SeekFile
+	ReadAtFile
+	WriteFile
+	WriteStringFile
 }

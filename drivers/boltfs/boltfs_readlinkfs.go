@@ -21,20 +21,21 @@ package boltfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *boltFS) ReadLink(name string) (string, error) {
 	if fsys.isClosed() {
-		return "", ufserrors.NewPathError("readlink", name, fs.ErrClosed)
+		return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrClosed)
 	}
-	if err := pathutil.Validate("readlink", name); err != nil {
+	if err := pathutil.Validate(types.OpReadLink, name); err != nil {
 		return "", err
 	}
-	if _, err := fsys.statPath("readlink", name); err != nil {
+	if _, err := fsys.statPath(types.OpReadLink, name); err != nil {
 		return "", err
 	}
 	// boltFS has no symlinks; every extant path is a regular file or directory.
-	return "", ufserrors.NewPathError("readlink", name, fs.ErrInvalid)
+	return "", ufserrors.NewPathError(types.OpReadLink, name, fs.ErrInvalid)
 }

@@ -26,7 +26,7 @@ var _ types.CopyFileFS = (*faultFS)(nil)
 
 // CopyFile is [types.CopyFileFS].
 func (fsys *faultFS) CopyFile(srcPath string, dstPath string) error {
-	if err := fsys.maybeInjectFault("copy", dstPath); err != nil {
+	if err := fsys.maybeInjectFault(types.OpCopy, dstPath); err != nil {
 		return err
 	}
 	return polyfills.CopyFile(fsys.inner, srcPath, dstPath)

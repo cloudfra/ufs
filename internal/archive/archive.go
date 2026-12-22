@@ -28,9 +28,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/mholt/archives"
 
+	"github.com/cloudfra/ufs/drivers/common/buffile"
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/osutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -96,17 +99,31 @@ func New(ctx context.Context, name string) (FS, error) {
 	return makeArchiveFS(fsys, name, file), nil
 }
 
-// NewFromFile opens the archive held by the open file, which must support
-// seeking and random reads. name is the archive's file name and is used to
-// help identify its format. The returned FS owns file and closes it on Close;
-// on error file is left open.
+// NewFromFile opens the archive held by the open file. A file that does not
+// support seeking and random reads is copied into a temporary file that does
+// and closed once the copy is made. name is the archive's file name and is
+// used to help identify its format. The returned FS closes on Close the
+// file it ends up reading; on error the file it was given is left open.
 func NewFromFile(ctx context.Context, name string, file fs.File) (FS, error) {
 	readerAtSeeker, ok := file.(archives.ReaderAtSeeker)
+	buffered := false
 	if !ok {
-		return nil, fmt.Errorf("cannot mount archive %q: file does not support seek and random read", name)
+		buffer, err := buffile.NewLocalFileCopy(name, file, 0, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		if closeErr := file.Close(); closeErr != nil {
+			return nil, ufserrors.Join(closeErr, buffer.Close())
+		}
+		file, readerAtSeeker, buffered = buffer, buffer, true
 	}
 	fsys, err := fileSystem(ctx, name, readerAtSeeker)
 	if err != nil {
+		if buffered {
+			// The copy is ours to release; the file we were given was
+			// already closed when the copy was made.
+			return nil, ufserrors.Join(err, file.Close())
+		}
 		return nil, err
 	}
 	return makeArchiveFS(fsys, name, file), nil
@@ -178,7 +195,7 @@ func (fsys *archiveFS) isClosed() bool {
 // [fs.ErrClosed].
 func (fsys *archiveFS) Open(name string) (fs.File, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("open", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpOpen, name, fs.ErrClosed)
 	}
 	if fsys.isIndexed.Load() {
 		return snapshotDir(fsys.fsys.Open(name))
@@ -261,7 +278,7 @@ func (dir *snapshotDirFileHandle) ReadDir(n int) ([]fs.DirEntry, error) {
 // stream just to read metadata. A closed file system reports [fs.ErrClosed].
 func (fsys *archiveFS) Stat(name string) (fs.FileInfo, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	return fs.Stat(fsys.fsys, name)
 }
@@ -278,7 +295,7 @@ func (fsys *archiveFS) Stat(name string) (fs.FileInfo, error) {
 // system reports [fs.ErrClosed].
 func (fsys *archiveFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	if fsys.isClosed() {
-		return nil, ufserrors.NewPathError("readdir", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrClosed)
 	}
 	entries, err := fs.ReadDir(fsys.fsys, name)
 	if err != nil {
@@ -286,7 +303,7 @@ func (fsys *archiveFS) ReadDir(name string) ([]fs.DirEntry, error) {
 	}
 	if len(entries) == 0 {
 		if _, err := fsys.Stat(name); err != nil {
-			return nil, ufserrors.NewPathError("readdir", name, fs.ErrNotExist)
+			return nil, ufserrors.NewPathError(types.OpReadDir, name, fs.ErrNotExist)
 		}
 	}
 	return entries, nil

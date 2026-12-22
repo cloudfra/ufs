@@ -22,8 +22,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const symlinkOp = "symlink"
-
 // Symlink creates newname as a symbolic link storing oldname as its target,
 // keeping the contract of [types.SymlinkFS].
 //
@@ -35,12 +33,12 @@ func Symlink(fsys fs.FS, oldname string, newname string) error {
 	if cFS, ok := fsys.(types.SymlinkFS); ok {
 		return cFS.Symlink(oldname, newname)
 	}
-	if err := pathutil.ValidateFileName(symlinkOp, oldname); err != nil {
+	if err := pathutil.ValidateFileName(types.OpSymlink, oldname); err != nil {
 		return err
 	}
-	if err := pathutil.ValidateFileName(symlinkOp, newname); err != nil {
+	if err := pathutil.ValidateFileName(types.OpSymlink, newname); err != nil {
 		return err
 	}
 	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	return ufserrors.NewUnimplemented(fsys, symlinkOp)
+	return ufserrors.NewUnimplemented(fsys, types.OpSymlink)
 }

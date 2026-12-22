@@ -20,10 +20,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"sort"
+
+	"github.com/cloudfra/ufs/drivers/types"
 )
 
 func (fsys *localFS) ReadDir(name string) ([]fs.DirEntry, error) {
-	if err := validLocalPath("readdir", name); err != nil {
+	if err := validLocalPath(types.OpReadDir, name); err != nil {
 		return nil, err
 	}
 	f, err := fsys.osFS.Open(name)

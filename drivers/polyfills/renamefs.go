@@ -25,8 +25,6 @@ import (
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-const renameOp = "rename"
-
 // Rename moves the file or directory at oldPath to newPath within one file
 // system, keeping the contract of [types.RenameFS].
 //
@@ -72,44 +70,44 @@ func Rename(fsys fs.FS, oldPath, newPath string) error {
 	if rFS, ok := fsys.(types.RenameFS); ok {
 		return rFS.Rename(oldPath, newPath)
 	}
-	if err := pathutil.ValidateRename(oldPath, newPath); err != nil {
+	if err := pathutil.ValidateRename(types.OpRename, oldPath, newPath); err != nil {
 		return err
 	}
 	if !canRemove(fsys) {
 		// The deletion half of the move is probed before the copy half is started:
 		// a file system that cannot delete cannot have its names moved, and a copy
 		// it could not delete again would leave the same content in two places.
-		return ufserrors.NewUnimplemented(fsys, renameOp)
+		return ufserrors.NewUnimplemented(fsys, types.OpRename)
 	}
 	info, err := fs.Stat(fsys, oldPath)
 	if err != nil {
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 	if _, err := fs.Stat(fsys, newPath); err == nil {
 		// Renaming a name onto itself arrives here too, since the destination is
 		// taken by the very name being moved.
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, fs.ErrExist)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, fs.ErrExist)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		// A destination that cannot be queried is not a free pass to write over it.
-		return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 	}
 
 	c := &copier{fsys: fsys}
 	if err := c.copyNode(oldPath, newPath, info); err != nil {
 		// Nothing has been taken away yet, so the half-written copy is taken back
 		// and the caller's original is left whole.
-		copyErr := ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		copyErr := ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 		return ufserrors.Join(copyErr, c.undo())
 	}
 	if err := removeAll(fsys, oldPath); err != nil {
 		if info.IsDir() {
 			// Part of the original may already be gone, so the copy is kept: taking
 			// it away as well would lose whatever survived.
-			return ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+			return ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 		}
 		// A file cannot be half moved, so the copy goes with the failed removal and
 		// only the original is left.
-		copyErr := ufserrors.NewLinkError(renameOp, oldPath, newPath, err)
+		copyErr := ufserrors.NewLinkError(types.OpRename, oldPath, newPath, err)
 		return ufserrors.Join(copyErr, removeAll(fsys, newPath))
 	}
 	return nil
@@ -151,7 +149,7 @@ func (c *copier) copyNode(oldPath, newPath string, info fs.FileInfo) error {
 	default:
 		// A socket or a device node has no content that could be read back, and the
 		// copy-and-remove in the ops package refuses them for the same reason.
-		return ufserrors.NewPathError(renameOp, oldPath, fmt.Errorf("cannot copy a file of type %s, %w", info.Mode().Type(), errors.ErrUnsupported))
+		return ufserrors.NewPathError(types.OpRename, oldPath, fmt.Errorf("cannot copy a file of type %s, %w", info.Mode().Type(), errors.ErrUnsupported))
 	}
 }
 

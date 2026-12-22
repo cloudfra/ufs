@@ -26,7 +26,7 @@ var _ types.ChownFS = (*faultFS)(nil)
 
 // Chown is [types.ChownFS].
 func (fsys *faultFS) Chown(name string, uid int, gid int) error {
-	if err := fsys.maybeInjectFault("chown", name); err != nil {
+	if err := fsys.maybeInjectFault(types.OpChown, name); err != nil {
 		return err
 	}
 	return polyfills.Chown(fsys.inner, name, uid, gid)

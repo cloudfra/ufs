@@ -19,16 +19,17 @@ package core
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *archiveFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	if fsys.closed.Load() {
-		return nil, ufserrors.NewPathError("stat", name, fs.ErrClosed)
+		return nil, ufserrors.NewPathError(types.OpStat, name, fs.ErrClosed)
 	}
 	info, err := fsys.fsys.Stat(name)
 	if err != nil {
@@ -41,5 +42,5 @@ func (fsys *archiveFS) Lstat(name string) (fs.FileInfo, error) {
 	// Archives contain no symlinks, so Lstat == Stat. The error is relabeled
 	// so it reports the caller's op, as other Lstat delegations do.
 	val, err := fsys.Stat(name)
-	return ufserrors.ChangePathErrorOp(val, err, "lstat")
+	return ufserrors.ChangePathErrorOp(val, err, types.OpLstat)
 }

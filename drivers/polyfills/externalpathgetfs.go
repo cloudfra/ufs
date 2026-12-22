@@ -15,23 +15,38 @@
 package polyfills
 
 import (
-	"io/fs"
+	"os"
+	"path/filepath"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/pathutil"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
-// ExternalPath returns the canonical external path of the file at path, keeping
+// ExternalPath returns the absolute path that name has outside of fsys, keeping
 // the contract of [types.ExternalPathGetFS].
 //
 // fsys's own [types.ExternalPathGetFS] implementation is used when it has one.
-// The fallback is not implemented yet and returns the empty string, which is
-// what [types.ExternalPathGetFS] asks of an implementation that cannot answer,
-// so no name is validated and nothing is reported when the answer is unknown.
-func ExternalPath(fsys fs.FS, path string) string {
-	if cFS, ok := fsys.(types.ExternalPathGetFS); ok {
-		return cFS.ExternalPath(path)
+// Otherwise an [*os.Root] answers below the directory it opened, since that
+// directory is where its names are, and every other file system is refused with
+// an error naming it: nothing is on the host to point at. When the answer comes
+// from here the name is checked first, so no path is put together for a name
+// that could point above the root.
+func ExternalPath(fsys any, name string) (string, error) {
+	if rFS, ok := fsys.(types.ExternalPathGetFS); ok {
+		return rFS.ExternalPath(name)
 	}
-	// TODO: Populate this with the best effort implementation of this method based on any combinations of methods that are available to reconstruct this method. Also include tests.
-	// An interesting thing is to get the data from os.Root.
-	return ""
+	if err := pathutil.Validate(types.OpExternalPath, name); err != nil {
+		return "", err
+	}
+	if rFS, ok := fsys.(*os.Root); ok {
+		// os.OpenRoot keeps the path it was given, so a root opened by a
+		// relative name reports one, and the interface promises an absolute path.
+		hostPath, err := filepath.Abs(filepath.Join(rFS.Name(), name))
+		if err != nil {
+			return "", ufserrors.NewPathError(types.OpExternalPath, name, err)
+		}
+		return hostPath, nil
+	}
+	return "", types.ExternalPathNotSupported(name, fsys)
 }

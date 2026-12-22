@@ -21,26 +21,27 @@ package keyguardfs
 import (
 	"io/fs"
 
+	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/pathutil"
 )
 
 func (fsys *keyGuardFS) Stat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("stat", name); err != nil {
+	if err := pathutil.Validate(types.OpStat, name); err != nil {
 		return nil, err
 	}
 	if fsys.protected(name) {
-		return nil, fsys.denied("stat", name)
+		return nil, fsys.denied(types.OpStat, name)
 	}
 
 	return fsys.inner.Stat(name)
 }
 
 func (fsys *keyGuardFS) Lstat(name string) (fs.FileInfo, error) {
-	if err := pathutil.Validate("lstat", name); err != nil {
+	if err := pathutil.Validate(types.OpLstat, name); err != nil {
 		return nil, err
 	}
 	if fsys.protected(name) {
-		return nil, fsys.denied("lstat", name)
+		return nil, fsys.denied(types.OpLstat, name)
 	}
 
 	return fsys.inner.Lstat(name)

@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -375,8 +376,41 @@ func TestArchives(t *testing.T) {
 		t.Error("IsMountedArchiveDir(backup.zip.d) = false, want true")
 	}
 	// The content of an archive goes with the archive, so it holds nothing back.
+	// Windows moves no file that is open, as a mounted archive is.
+	if err := fsys.Release(); err != nil {
+		t.Fatal(err)
+	}
 	if err := fsys.Rename("backup.zip", "moved.zip"); err != nil {
 		t.Errorf("Rename(backup.zip) = %v, want it moved", err)
+	}
+}
+
+// lookingFS records the names it is asked to describe.
+type lookingFS struct {
+	types.FS
+	names []string
+}
+
+func (l *lookingFS) IsMountedArchiveDir(name string) bool {
+	return l.FS.(types.MountedArchiveDirFS).IsMountedArchiveDir(name)
+}
+
+func (l *lookingFS) Lstat(name string) (fs.FileInfo, error) {
+	l.names = append(l.names, name)
+	return l.FS.Lstat(name)
+}
+
+// TestMovingAFolderOpensNoArchive checks that looking for restricted entries
+// leaves the archives below closed, which Windows needs to move them.
+func TestMovingAFolderOpensNoArchive(t *testing.T) {
+	dir, tree := newTree(t, treeFiles)
+	writeZip(t, filepath.Join(dir, "sub", "backup.zip"), map[string]string{"server.key": "a key"})
+	inner := &lookingFS{FS: tree}
+	if err := restrict(t, inner, Options{}).Rename("sub", "moved"); err != nil {
+		t.Errorf("Rename(sub) = %v, want it moved", err)
+	}
+	if slices.Contains(inner.names, "sub/backup.zip.d") {
+		t.Errorf("Rename(sub) looked at %q, which mounts the archive", inner.names)
 	}
 }
 

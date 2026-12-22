@@ -136,11 +136,16 @@ func (fsys *restrictFS) isListed(dir, component string) (bool, error) {
 // look into archives, whose content goes wherever the archive does, nor through
 // links.
 func (fsys *restrictFS) holdsRestricted(at place) (bool, error) {
+	if fsys.IsMountedArchiveDir(at.name) {
+		// Asked first: looking at the folder would mount the archive, and Windows
+		// neither moves nor removes a file that is open.
+		return false, nil
+	}
 	info, err := fsys.inner.Lstat(at.name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil || !info.IsDir() || fsys.IsMountedArchiveDir(at.name) {
+	if err != nil || !info.IsDir() {
 		return false, err
 	}
 	entries, err := fsys.inner.ReadDir(at.name)

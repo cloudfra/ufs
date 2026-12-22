@@ -371,9 +371,9 @@ func TestGCSFSRemoveAll(t *testing.T) {
 		}
 	})
 
-	t.Run("root", func(t *testing.T) {
+	t.Run("root of a prefix", func(t *testing.T) {
 		client := CreateFakeGcsBackend(t)
-		fsys, err := makeGCSFSWithClient(ctx, client, "gs://first")
+		fsys, err := makeGCSFSWithClient(ctx, client, "gs://first/dir")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -389,5 +389,34 @@ func TestGCSFSRemoveAll(t *testing.T) {
 		if len(entries) != 0 {
 			t.Errorf("after RemoveAll('.'), expected empty WriteFS, got %d entries", len(entries))
 		}
+		if _, err := client.Bucket("first").Object("a").Attrs(ctx); err != nil {
+			t.Errorf("after RemoveAll('.') of gs://first/dir, gs://first/a = %v, want it kept", err)
+		}
 	})
+
+	for _, name := range []string{"gs://first", "gs://first/", "gs://first?ufs.subscription=s"} {
+		t.Run("root of a bucket "+name, func(t *testing.T) {
+			client := CreateFakeGcsBackend(t)
+			fsys, err := makeGCSFSWithClient(ctx, client, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ufsTesting.ValidateClose(t, fsys)()
+
+			before, err := fsys.ReadDir(pathutil.CwdPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := fsys.RemoveAll(pathutil.CwdPath); !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("RemoveAll('.') = %v, want ErrPermission", err)
+			}
+			after, err := fsys.ReadDir(pathutil.CwdPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(before) == 0 || len(after) != len(before) {
+				t.Errorf("the bucket has %d entries after RemoveAll('.'), want the %d it had", len(after), len(before))
+			}
+		})
+	}
 }

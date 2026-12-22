@@ -18,6 +18,7 @@ package gcsfs
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 
@@ -28,8 +29,11 @@ import (
 	"google.golang.org/api/iterator"
 )
 
-// RemoveAll deletes an object and everything under its prefix. A closed file
-// system reports [fs.ErrClosed].
+// RemoveAll deletes an object and everything under its prefix. The root of a
+// file system opened on a whole bucket, as gs://bucket is, is refused with
+// [fs.ErrPermission], so that clearing a mounted tree cannot empty a bucket; the
+// root of gs://bucket/dir removes only what is under dir. A closed file system
+// reports [fs.ErrClosed].
 func (fsys *gcsFS) RemoveAll(name string) error {
 	if name != pathutil.CwdPath {
 		if err := pathutil.Validate(types.OpRemoveAll, name); err != nil {
@@ -49,10 +53,10 @@ func (fsys *gcsFS) removeTree(name string) error {
 
 	var listPrefix string
 	if name == pathutil.CwdPath {
-		listPrefix = fsys.baseDir
-		if listPrefix != "" {
-			listPrefix += "/"
+		if fsys.baseDir == "" {
+			return ufserrors.NewPathError(types.OpRemoveAll, name, fmt.Errorf("gs://%s is a whole bucket, not a directory in one: %w", fsys.bucket, fs.ErrPermission))
 		}
+		listPrefix = fsys.baseDir + "/"
 	} else {
 		objPath := path.Join(fsys.baseDir, name)
 		// Best-effort delete of the exact object; ignore not-found.

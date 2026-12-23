@@ -59,6 +59,8 @@ list has the last word.
   longer would become too large to be judged. Replacing, renaming and removing it are allowed.
 - `Check` and `CheckTree` are new. They answer whether the wrapper would open a path, or move and remove
   a tree, for a server that reaches the same files by another way.
+- Key material without a text header is found by its structure: private keys in DER, PKCS #12, Java key
+  stores that hold more than certificates, and KeePass databases.
 - `DefaultMarkers` has `PuTTY-User-Key-File-` as well, and not `y"a29."`, which is too short.
 
 ## What merged while this spec waited

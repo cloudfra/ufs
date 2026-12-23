@@ -31,9 +31,9 @@
 // and refused then; a listing does not know yet and describes it in full. What
 // somebody writes to a file that is open already is not looked at again.
 //
-// Some secrets are not found: a key without a text header under a clean name, such
-// as a PKCS #12 file called backup.bin, and what is packed in an archive that
-// somebody downloads whole. "*.pem" on the other hand also marks public
+// Some secrets are not found: a key in a format of its own under a clean name, such
+// as an exported key ring of GnuPG, a key store that is larger than what is looked
+// into, and what is packed in an archive that somebody downloads whole. "*.pem" on the other hand also marks public
 // certificates, which often go by it.
 //
 // Every component of a path is looked at with a Lstat of its own, which is a

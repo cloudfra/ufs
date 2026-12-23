@@ -191,8 +191,8 @@ Linux briefly holds the parent's open files and makes FUSE unmounts EBUSY). Proj
 placeholder had when created, so file placeholders carry an ID (ContentID)
 mapped to their current path; it cannot rename a partial (projected)
 directory at all (ERROR_NOT_SUPPORTED, no notification). The ProjFS tests only run when
-`UFS_ENABLE_PROJFS_TEST` is set (the `desktop-experience` Windows runners);
-elsewhere they skip.
+`UFS_ENABLE_PROJFS_TEST` is set. CI does not set it, so they skip there; set it
+to run them by hand on a Windows host with ProjFS.
 
 | File (in host/)          | Purpose                                                                   |
 | :----------------------- | :------------------------------------------------------------------------ |

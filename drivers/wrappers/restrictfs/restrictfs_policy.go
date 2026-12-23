@@ -51,15 +51,27 @@ func (filesOnly) Restricted(string) bool { return false }
 func (filesOnly) Sensitive([]byte) bool { return false }
 
 // DefaultPatterns is the shipped catalog of names that hold key material or
-// credentials, in lower case.
+// credentials, in lower case. A name that ordinary files have as well, such as
+// ".npmrc", "credentials" or "*.gpg", is not in it.
 var DefaultPatterns = []string{
-	".env", ".env.*",
-	"*.key", "*.pem", "*.p12", "*.pfx", "*.pkcs12", "*.ppk",
-	"*.jks", "*.keystore", "*.kdb", "*.kdbx",
-	"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_xmss", "id_sk_*",
-	"credentials.json", "service-account*.json",
-	".netrc", "_netrc", ".pgpass", ".git-credentials", ".htpasswd",
-	".ssh", ".gnupg", ".aws", ".kube", "secrets",
+	".env", ".env.*", "secrets", "secrets.json", "secrets.toml", "secrets.yaml", "secrets.yml",
+	// Keys and the stores they are kept in.
+	"*.key", "*.pem", "*.p8", "*.p12", "*.pfx", "*.pkcs12", "*.ppk", "*.pvk", "*.agekey",
+	"*.jks", "*.jceks", "*.bks", "*.keystore", "*.keytab", "*.keychain", "*.keychain-db", ".gnupg",
+	".ssh", "id_rsa", "id_dsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk", "id_xmss", "id_sk_*",
+	"ssh_host_*_key",
+	// Passwords.
+	"*.kdb", "*.kdbx", "*.psafe3", "*.opvault", "*.agilekeychain", "*.1pif", ".password-store",
+	"key3.db", "key4.db", "logins.json",
+	".netrc", "_netrc", ".pgpass", "pgpass.conf", ".my.cnf", ".mylogin.cnf", ".htpasswd", ".smbcredentials",
+	".msmtprc", ".fetchmailrc", "sitemanager.xml", "wp-config.php",
+	// Credentials of tools and clouds.
+	"credentials.json", "credentials.db", "access_tokens.db", "application_default_credentials.json",
+	"service-account*.json", "client_secret*.json",
+	".aws", ".azure", ".kube", "kubeconfig", "*.kubeconfig", ".vault-token",
+	"credentials.tfrc.json", "*.tfstate", "*.tfstate.backup",
+	".git-credentials", ".pypirc", ".dockercfg", ".dockerconfigjson",
+	".s3cfg", ".boto", ".passwd-s3fs", "rclone.conf", ".rclone.conf",
 }
 
 // DefaultMarkers is the shipped catalog of texts that say a file holds a key,

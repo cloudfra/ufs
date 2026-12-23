@@ -29,6 +29,19 @@ func TestSensitiveFilePolicyNames(t *testing.T) {
 		".ssh", ".ssh/known_hosts", "a/secrets/plain.txt", "credentials.json",
 		"service-account-prod.json", "putty.ppk", ".gnupg/x", ".aws/config", ".kube/config",
 		".netrc", "_netrc", ".pgpass", ".git-credentials", ".htpasswd",
+		// SSH keys on a security key, and those of a server.
+		"id_ecdsa_sk", "id_ed25519_sk", "etc/ssh/ssh_host_ed25519_key",
+		// Key stores and password managers.
+		"release.jceks", "android.bks", "http.keytab", "authkey.p8", "code.pvk", "sops.agekey",
+		"login.keychain-db", "vault.psafe3", "my.opvault/default/profile.js", "my.agilekeychain/a", "export.1pif",
+		".password-store/mail.gpg", "profile/logins.json", "profile/key4.db",
+		// Credentials of tools.
+		".pypirc", ".dockercfg", ".dockerconfigjson", ".azure/accesstokens.json", ".vault-token", ".terraform.d/credentials.tfrc.json",
+		"terraform.tfstate", "terraform.tfstate.backup", "gcloud/credentials.db", "gcloud/access_tokens.db",
+		"gcloud/application_default_credentials.json", "client_secret_123.json", "kubeconfig", "prod.kubeconfig",
+		".my.cnf", ".mylogin.cnf", "postgresql/pgpass.conf", ".s3cfg", ".boto", ".passwd-s3fs", ".smbcredentials",
+		".rclone.conf", "rclone/rclone.conf", ".msmtprc", ".fetchmailrc", "filezilla/sitemanager.xml",
+		"secrets.yaml", "secrets.yml", "secrets.json", "secrets.toml", "wp-config.php",
 		// Case, in letters that fold to ASCII too.
 		"SERVER.KEY", "Id_Rsa", ".SSH/config", "server.\u212aey", ".\u017fsh/config",
 		// Other spellings that Windows and macOS open the same file by.
@@ -43,7 +56,11 @@ func TestSensitiveFilePolicyNames(t *testing.T) {
 	}
 	for _, name := range []string{
 		".", "notes.txt", "keys", "keys/readme.txt", "server.key.pub/x.txt", "id_rsa.pub", "environment",
-		"monkey", "ssh/config", "...", "secretsanta/list.txt",
+		// Ordinary files that sometimes hold a credential too.
+		".npmrc", ".envrc", "go.env", "credentials/readme.txt", ".docker/dockerfile", "gcloud/main.go", "auth.json",
+		// Public keys and what is signed or encrypted with one.
+		"ssh_host_ed25519_key.pub", "id_ed25519_sk.pub", "release.asc", "archive-keyring.gpg", "server.crt", "ca.cer",
+		"secrets.go", "main.tf", "monkey", "ssh/config", "...", "secretsanta/list.txt",
 	} {
 		if policy.Restricted(name) {
 			t.Errorf("Restricted(%q) = true, want false", name)

@@ -43,5 +43,8 @@ func (fsys *gcsFS) ReadFile(name string) ([]byte, error) {
 	if gf.isDir {
 		return nil, ufserrors.NewPathError(types.OpReadFile, name, fs.ErrInvalid)
 	}
+	if err := gf.load(types.OpReadFile); err != nil {
+		return nil, err
+	}
 	return gf.content, nil
 }

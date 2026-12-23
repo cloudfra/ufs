@@ -19,7 +19,7 @@ import (
 )
 
 func TestSensitiveFilePolicyNames(t *testing.T) {
-	policy, err := NewSensitiveFilePolicy(nil)
+	policy, err := NewSensitiveFilePolicy(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestSensitiveFilePolicyNames(t *testing.T) {
 }
 
 func TestSensitiveFilePolicyPatterns(t *testing.T) {
-	policy, err := NewSensitiveFilePolicy([]string{"Private/*.TXT", "Drafts"})
+	policy, err := NewSensitiveFilePolicy([]string{"Private/*.TXT", "Drafts"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestSensitiveFilePolicyPatterns(t *testing.T) {
 			t.Errorf("Restricted(%q) = %v, want %v", name, got, want)
 		}
 	}
-	if _, err := NewSensitiveFilePolicy([]string{"ok", "[a-"}); err == nil {
+	if _, err := NewSensitiveFilePolicy([]string{"ok", "[a-"}, nil); err == nil {
 		t.Error("NewSensitiveFilePolicy accepted a malformed pattern")
 	}
 }

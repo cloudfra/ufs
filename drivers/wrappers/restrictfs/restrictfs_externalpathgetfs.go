@@ -17,8 +17,12 @@ package restrictfs
 // ExternalPath is [types.ExternalPathGetFS].
 
 import (
+	"errors"
+	"io/fs"
+
 	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 var _ types.ExternalPathGetFS = (*restrictFS)(nil)
@@ -31,5 +35,33 @@ func (fsys *restrictFS) ExternalPath(name string) (string, error) {
 		return "", err
 	}
 
-	return polyfills.ExternalPath(fsys.inner, name)
+	hostPath, err := polyfills.ExternalPath(fsys.inner, name)
+	if err != nil {
+		return "", err
+	}
+	if err := fsys.admitContent(name); err != nil {
+		return "", err
+	}
+
+	return hostPath, nil
+}
+
+// admitContent refuses name when Open would refuse it for its content.
+func (fsys *restrictFS) admitContent(name string) error {
+	info, err := fsys.inner.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return opError(types.OpExternalPath, name, err)
+	}
+	if !fsys.scan.judges(info) {
+		return nil
+	}
+	file, err := fsys.inner.Open(name)
+	if err != nil {
+		return opError(types.OpExternalPath, name, err)
+	}
+
+	return ufserrors.Join(fsys.refuseContent(types.OpExternalPath, name, polyfills.ToFile(file), true), file.Close())
 }

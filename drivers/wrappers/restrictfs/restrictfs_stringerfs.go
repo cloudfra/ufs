@@ -33,6 +33,7 @@ func (fsys *restrictFS) String() string {
 	policy := map[string]any{"type": fmt.Sprintf("%T", configured)}
 	if shipped, ok := configured.(*SensitiveFilePolicy); ok {
 		policy["patterns"] = strconv.Itoa(len(shipped.patterns))
+		policy["markers"] = strconv.Itoa(len(shipped.markers))
 	}
 
 	return types.Description(map[string]any{

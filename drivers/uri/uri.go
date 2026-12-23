@@ -31,10 +31,8 @@ package uri
 import (
 	"fmt"
 	"net/url"
-	"reflect"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/cloudfra/ufs/drivers/types"
 	"github.com/cloudfra/ufs/internal/httputil"
@@ -307,73 +305,20 @@ func encodeOptions(opts []Option) (encoded string, err error) {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-	for _, opt := range opts {
-		if leadingBreak(reflect.ValueOf(opt.Config)) {
-			// yaml.v3 writes such a string as a block scalar that reads back
-			// as something else ("\n" as "", "\na" not at all), so it is
-			// refused rather than recorded as a different value.
-			return "", fmt.Errorf("the configuration of %q holds a string that begins with a line break, which cannot be recorded in a URI", opt.Name)
-		}
-	}
-	var node yaml.Node
-	if err := node.Encode(opts); err != nil {
-		return "", err
-	}
-	setFlowStyle(&node)
-	data, err := yaml.Marshal(&node)
+	// The list is written as flow from the start: no string inside a flow
+	// collection becomes a block scalar, which yaml.v3 does not always read
+	// back as it was (" #\n" reads as "").
+	data, err := yaml.Marshal(struct {
+		Options []Option `yaml:",flow"`
+	}{opts})
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(string(data)), nil
-}
-
-// leadingBreak reports whether v holds, anywhere inside it, a string that
-// begins with a line break.
-func leadingBreak(v reflect.Value) bool {
-	switch v.Kind() {
-	case reflect.String:
-		return strings.HasPrefix(v.String(), "\n") || strings.HasPrefix(v.String(), "\r")
-	case reflect.Pointer, reflect.Interface:
-		return !v.IsNil() && leadingBreak(v.Elem())
-	case reflect.Struct:
-		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() && leadingBreak(v.Field(i)) {
-				return true
-			}
-		}
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			if leadingBreak(v.Index(i)) {
-				return true
-			}
-		}
-	case reflect.Map:
-		for _, key := range v.MapKeys() {
-			if leadingBreak(key) || leadingBreak(v.MapIndex(key)) {
-				return true
-			}
-		}
+	encoded = strings.TrimSpace(strings.TrimPrefix(string(data), "options:"))
+	if _, err := decodeOptions(encoded); err != nil {
+		return "", err
 	}
-	return false
-}
-
-// setFlowStyle puts every collection in node on one line, and double-quotes
-// every string that holds a line break or another control character.
-func setFlowStyle(node *yaml.Node) {
-	if node.Kind == yaml.ScalarNode {
-		// A multi-line string is a block scalar as Node.Encode writes it, and a
-		// string with another control character would carry it into the query
-		// as written: double-quoted, either is escaped onto one line.
-		multiLine := node.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0
-		if multiLine || node.Tag == "!!str" && strings.ContainsFunc(node.Value, unicode.IsControl) {
-			node.Style = yaml.DoubleQuotedStyle
-		}
-		return
-	}
-	node.Style |= yaml.FlowStyle
-	for _, child := range node.Content {
-		setFlowStyle(child)
-	}
+	return encoded, nil
 }
 
 // decodeOptions parses the value written by encodeOptions.

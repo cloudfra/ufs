@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 // FuzzParameterRoundTrip adds a parameter to a URI and removes it again: the
@@ -64,6 +66,7 @@ func FuzzOptionsRoundTrip(f *testing.F) {
 	f.Add("memory://", "readOnly", "true")
 	f.Add("file:///x?y=1", "fault", "{errorRate: 0.25}")
 	f.Add("memory://", "telemetry", "a: [b, {c: d}]")
+	f.Add("memory://", "deco", " #\n")
 	f.Fuzz(func(t *testing.T, raw string, name string, config string) {
 		u, err := url.Parse(raw)
 		if err != nil || !isDecoratorName(name) {
@@ -74,7 +77,7 @@ func FuzzOptionsRoundTrip(f *testing.F) {
 		}
 		added, err := AppendOption(u, name, config)
 		if err != nil {
-			return
+			t.Fatalf("AppendOption(%q, %q, %q) = %v", u, name, config, err)
 		}
 		reduced, opts, err := RemoveOptions(added.String())
 		if err != nil {
@@ -124,32 +127,46 @@ func isDecoratorName(name string) bool {
 	return true
 }
 
-// TestOptionStringsWithLineBreaks pins the two cases the options fuzzer found:
-// a string holding a line break round-trips escaped onto one line, and one
-// that begins with a line break, which yaml.v3 cannot write back faithfully,
-// is refused instead of being recorded as a different value.
-func TestOptionStringsWithLineBreaks(t *testing.T) {
+// TestOptionStringsRoundTrip pins the strings that yaml.v3 loses characters of
+// outside a flow collection: wherever one stands in a configuration, it is
+// written on one line and reads back as it was.
+func TestOptionStringsRoundTrip(t *testing.T) {
 	t.Parallel()
 	u := &url.URL{Scheme: "memory"}
-	for _, config := range []string{"a\nb", "a\n", "tab\there", "a\r\nb"} {
-		added, err := AppendOption(u, "deco", map[string]string{"text": config})
-		if err != nil {
-			t.Fatalf("AppendOption with %q = %v", config, err)
-		}
-		if strings.ContainsAny(added.String(), "\r\n") {
-			t.Errorf("AppendOption with %q put a line break into the URI %q", config, added)
-		}
-		_, opts, err := RemoveOptions(added.String())
-		if err != nil || len(opts) != 1 {
-			t.Fatalf("RemoveOptions(%q) = %v, %v", added, opts, err)
-		}
-		if got := opts[0].Config.(map[string]any)["text"]; got != config {
-			t.Errorf("config %q came back as %q", config, got)
+	for _, text := range []string{"a\nb", "a\n", "tab\there", "a\r\nb", "\n", "\na", "\r", " #\n", "  a\n", " #  \nrest", "a\u2028b", "\x91"} {
+		for _, config := range []any{
+			text,
+			[]any{text, "ok"},
+			map[string]any{"text": text},
+			[]any{map[string]any{"k": []any{text}}},
+		} {
+			added, err := AppendOption(u, "deco", config)
+			if err != nil {
+				t.Errorf("AppendOption with %#v = %v", config, err)
+				continue
+			}
+			if strings.ContainsAny(added.String(), "\r\n") {
+				t.Errorf("AppendOption with %#v put a line break into the URI %q", config, added)
+			}
+			_, opts, err := RemoveOptions(added.String())
+			if err != nil || len(opts) != 1 {
+				t.Errorf("RemoveOptions(%q) = %v, %v", added, opts, err)
+				continue
+			}
+			if diff := cmp.Diff(config, opts[0].Config); diff != "" {
+				t.Errorf("the configuration read back from %q differs (-want +got):\n%s", added, diff)
+			}
 		}
 	}
-	for _, config := range []any{"\n", "\na", struct{ Text string }{"\nx"}, []string{"ok", "\r"}} {
-		if _, err := AppendOption(u, "deco", config); err == nil {
-			t.Errorf("AppendOption with %#v = nil, want an error rather than a value that reads back different", config)
-		}
+}
+
+// TestAppendOptionUnreadable checks that a configuration whose text would not
+// read back is refused rather than recorded in a URI that cannot be opened.
+func TestAppendOptionUnreadable(t *testing.T) {
+	t.Parallel()
+	// yaml.v3 writes this key bare, where it asks to merge another mapping.
+	config := map[string]string{"<<": "x"}
+	if u, err := AppendOption(&url.URL{Scheme: "memory"}, "deco", config); err == nil {
+		t.Errorf("AppendOption with %#v = %q, want an error", config, u)
 	}
 }

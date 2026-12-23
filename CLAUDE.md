@@ -231,6 +231,7 @@ enable its scheme. They may use `internal/` packages.
 | drivers/testing/eventtest/ | Generic EventCollector for Watcher tests; stdlib-only so core's own tests can import it                                                                 |
 | drivers/uri/               | Byte-preserving URI query-parameter add/remove helpers and the decorator option list, used by the base package and by drivers                           |
 | drivers/wrappers/syncfs/   | Concurrency guards for code that serves an FS: syncfs.NewFile shares one handle between goroutines, syncfs.Lifetime drains rpcs before Close            |
+| drivers/wrappers/verifyfs/ | Checks the size and checksum of files as they are read; with wholefs on the other end a copy lands only if it is verified                               |
 | drivers/wrappers/wholefs/  | Makes any types.WriteFS write a file whole or not at all: CreateStaged where the driver has it, a hidden file renamed on Close elsewhere                |
 
 Shared driver code that depends on `ufs` types goes in `drivers/common/`;

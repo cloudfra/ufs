@@ -75,8 +75,8 @@ var DefaultPatterns = []string{
 }
 
 // DefaultMarkers is the shipped catalog of texts that say a file holds a key,
-// beside the header of a private key in PEM.
-var DefaultMarkers = []string{"AGE-SECRET-KEY-", "\"private_key\"", "PuTTY-User-Key-File-"}
+// beside the private keys that a [SensitiveFilePolicy] knows by themselves.
+var DefaultMarkers = []string{"PuTTY-User-Key-File-"}
 
 // SensitiveFilePolicy restricts the files and folders that go by a name key
 // material goes by, in any case and in the other spellings that Windows and
@@ -129,7 +129,7 @@ func (policy *SensitiveFilePolicy) Sensitive(content []byte) bool {
 		content = bytes.ReplaceAll(content, []byte{0}, nil)
 	}
 
-	return holdsPrivateKey(content) || slices.ContainsFunc(policy.markers, func(marker []byte) bool {
+	return holdsKeyText(content) || slices.ContainsFunc(policy.markers, func(marker []byte) bool {
 		return bytes.Contains(content, marker)
 	})
 }
@@ -140,25 +140,6 @@ func (policy *SensitiveFilePolicy) Sensitive(content []byte) bool {
 func isUTF16(content []byte) bool {
 	return bytes.HasPrefix(content, []byte{0xff, 0xfe}) || bytes.HasPrefix(content, []byte{0xfe, 0xff}) ||
 		len(content) > 1 && (content[0] == 0) != (content[1] == 0)
-}
-
-// holdsPrivateKey reports whether content has a PEM header whose label names a
-// private key, as those of OpenSSH, PKCS #1, PKCS #8 and PGP do.
-func holdsPrivateKey(content []byte) bool {
-	const label = "PRIVATE KEY"
-	for {
-		before, after, found := bytes.Cut(content, []byte(label))
-		if !found {
-			return false
-		}
-		start := bytes.TrimRightFunc(before, func(r rune) bool {
-			return r == ' ' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
-		})
-		if bytes.HasSuffix(start, []byte("-----")) && bytes.HasPrefix(before[len(start):], []byte("BEGIN ")) {
-			return true
-		}
-		content = after
-	}
 }
 
 // Restricted reports whether name or a folder it is in goes by a restricted

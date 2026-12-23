@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -89,9 +90,15 @@ func TestSensitiveContent(t *testing.T) {
 		privateKeyPEM(t, "OPENSSH PRIVATE KEY"),
 		privateKeyPEM(t, "PGP PRIVATE KEY BLOCK"),
 		"a PRIVATE KEY is below\n" + privateKeyPEM(t, "PRIVATE KEY"),
-		`{"private` + `_key": "x"}`,
+		// In JSON, in source code, quoted in a mail, and behind the fields of an old format.
+		`{"private` + `_key": ` + strconv.Quote(privateKeyPEM(t, "PRIVATE KEY")) + `}`,
+		`{"private` + `_key":"` + strings.Repeat("0a1b", 16) + `"}`,
+		strings.ReplaceAll(strconv.Quote(privateKeyPEM(t, "PRIVATE KEY")), `\n`, "\\n\" +\n\t\""),
+		strings.ReplaceAll(privateKeyPEM(t, "PRIVATE KEY"), "\n", "\r\n> "),
+		strings.Replace(privateKeyPEM(t, "RSA PRIVATE KEY"), "\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n", 1),
 		"PuTTY-User-Key-" + "File-3: ssh-ed25519",
-		"AGE-SECRET-" + "KEY-1QQQ",
+		"# created: today\nAGE-SECRET-" + "KEY-1" + strings.Repeat("Q", 58),
+		"AGE-SECRET-" + "KEY-PQ-1" + strings.Repeat("Q", 58),
 	} {
 		if !policy.Sensitive([]byte(content)) {
 			t.Errorf("Sensitive(%.40q...) = false, want true", content)
@@ -102,6 +109,13 @@ func TestSensitiveContent(t *testing.T) {
 		privateKeyPEM(t, "PUBLIC KEY"), privateKeyPEM(t, "CERTIFICATE"),
 		"-----BEGIN CERTIFICATE-----\nnot a PRIVATE KEY",
 		strings.Repeat("PRIVATE KEY ", 5000),
+		// What documentation and source code say about keys.
+		`if strings.Contains(text, "-----BEGIN PRIVATE KEY-----") {`,
+		"The file starts with `-----BEGIN OPENSSH PRIVATE KEY-----` and ends with `-----END OPENSSH PRIVATE KEY-----`.",
+		"-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n",
+		"-----BEGIN PRIVATE KEY-----\n<your key>\n-----END PRIVATE KEY-----\n",
+		`key, ok := fields["private_key"]`, `{"private_key": "YOUR_KEY"}`, `{"private_key": ""}`,
+		"age writes AGE-SECRET-KEY-1... to the file",
 	} {
 		if policy.Sensitive([]byte(content)) {
 			t.Errorf("Sensitive(%.40q...) = true, want false", content)

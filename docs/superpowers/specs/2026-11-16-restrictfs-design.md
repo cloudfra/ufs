@@ -61,7 +61,9 @@ list has the last word.
   a tree, for a server that reaches the same files by another way.
 - Key material without a text header is found by its structure: private keys in DER, PKCS #12, Java key
   stores that hold more than certificates, and KeePass databases.
-- `DefaultMarkers` has `PuTTY-User-Key-File-` as well, and not `y"a29."`, which is too short.
+- A key in text counts only with the beginning of the key itself behind its header, because source code
+  and documentation have the header too. `DefaultMarkers` has `PuTTY-User-Key-File-`, and not
+  `y"a29."`, which is too short.
 
 ## What merged while this spec waited
 

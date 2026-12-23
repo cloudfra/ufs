@@ -82,12 +82,18 @@ type Options struct {
 	// Patterns are the names the shipped policy restricts, see
 	// [NewSensitiveFilePolicy]. Empty selects [DefaultPatterns].
 	Patterns []string `yaml:"patterns"`
+	// Files are paths on the host of files that belong to the application, such
+	// as its own key and configuration. Each is restricted beside what the
+	// policy marks, whichever name or link leads to it, and also while it does
+	// not exist or after it was replaced.
+	Files []string `yaml:"files"`
 }
 
 // restrictFS passes on to an inner file system what its policy leaves alone.
 type restrictFS struct {
 	inner  types.FS
 	policy Policy
+	files  hostFiles
 }
 
 // New returns a wrapper around inner that restricts the entries its policy
@@ -105,7 +111,11 @@ func New(inner types.FS, opts Options) (types.FS, error) {
 		return nil, errors.New("restrictfs: Patterns configure the shipped policy and cannot be combined with a Policy")
 	}
 
-	fsys := &restrictFS{inner: inner, policy: policy}
+	files, err := newHostFiles(opts.Files)
+	if err != nil {
+		return nil, err
+	}
+	fsys := &restrictFS{inner: inner, policy: policy, files: files}
 	if watcher, ok := inner.(types.Watcher); ok {
 		return &watchRestrictFS{restrictFS: fsys, watcher: watcher}, nil
 	}
@@ -158,7 +168,7 @@ func (fsys *restrictFS) admitTree(op types.OpType, name string) error {
 	if err != nil {
 		return err
 	}
-	held, err := fsys.holdsRestricted(place)
+	held, err := fsys.holdsRestricted(place, fsys.listedIdentities())
 	if err != nil {
 		return opError(op, name, err)
 	}

@@ -33,6 +33,7 @@ func (fsys *restrictFS) String() string {
 
 	return types.Description(map[string]any{
 		"restrictFS": map[string]any{
+			"files":  strconv.Itoa(len(fsys.files)),
 			"inner":  types.Nested(fsutil.String(fsys.inner)),
 			"policy": policy,
 		},

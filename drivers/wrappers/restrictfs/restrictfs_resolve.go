@@ -121,6 +121,9 @@ func (w *walk) from(dir, rest string) (resolved string, restricted bool, err err
 		info, err := w.fsys.inner.Lstat(current)
 		if errors.Is(err, fs.ErrNotExist) {
 			dir = path.Join(current, rest)
+			if w.fsys.isMissingHostFile(dir) {
+				return dir, true, nil
+			}
 			break
 		}
 		if err != nil {
@@ -142,6 +145,9 @@ func (w *walk) from(dir, rest string) (resolved string, restricted bool, err err
 		if listed, err := w.fsys.isListed(dir, component); err != nil {
 			return w.stuck(current, err)
 		} else if !listed {
+			return current, true, nil
+		}
+		if w.fsys.isHostFile(current, info, w.fsys.files.identities) {
 			return current, true, nil
 		}
 		dir = current
@@ -218,7 +224,7 @@ func (fsys *restrictFS) isListed(dir, component string) (bool, error) {
 // holdsRestricted reports whether anything below at is restricted. It does not
 // look into archives, whose content goes wherever the archive does, nor through
 // links.
-func (fsys *restrictFS) holdsRestricted(at place) (bool, error) {
+func (fsys *restrictFS) holdsRestricted(at place, identities func() []fs.FileInfo) (bool, error) {
 	if fsys.IsMountedArchiveDir(at.name) {
 		// Asked first: looking at the folder would mount the archive, and Windows
 		// neither moves nor removes a file that is open.
@@ -241,9 +247,12 @@ func (fsys *restrictFS) holdsRestricted(at place) (bool, error) {
 			return true, nil
 		}
 		if !entry.IsDir() {
+			if held, err := fsys.isListedHostFile(below, entry, identities); err != nil || held {
+				return held, err
+			}
 			continue
 		}
-		if held, err := fsys.holdsRestricted(below); err != nil || held {
+		if held, err := fsys.holdsRestricted(below, identities); err != nil || held {
 			return held, err
 		}
 	}

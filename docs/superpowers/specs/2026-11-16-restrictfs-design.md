@@ -21,6 +21,16 @@ by content any file holding sensitive material. Issue #689 asks to restrict that
 sensitive content configures the same wrapper rather than adding a second, which is what the owner
 asked for on 2026-11-26: `restrictfs` "with separate policies".
 
+## Changed while it was built
+
+The sections below are the design as it was reviewed. Where the implementation departs from it, this
+list has the last word.
+
+- `Options.Files` is new: paths on the host of the application's own files, such as its key and its
+  configuration. They are restricted beside the policy, by `os.SameFile` and not by name, and looked
+  up at each use because a renewed key is another file. `FilesOnly` is the policy for a wrapper that
+  restricts nothing else.
+
 ## What merged while this spec waited
 
 `keyguardfs` — the older shape of this idea — merged on 2026-11-25 as PR #691 (commit `8052760`),

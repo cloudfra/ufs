@@ -379,6 +379,9 @@ func watcherScoped(t *testing.T, createFSFunc func(t *testing.T) watcherMutateFS
 // reported as created a second time.
 func watcherOverwrite(t *testing.T, createFSFunc func(t *testing.T) watcherMutateFS) {
 	t.Run("WatchOverwrite", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping watcher overwrite timing case in -short/deflake; still covered by the other watcher delivery cases and by non-short runs")
+		}
 		t.Parallel()
 		fsys := newWatchFS(t, createFSFunc)
 		WriteFile(t, fsys, watchFile, "first")
@@ -418,6 +421,9 @@ func watcherTwoWatchers(t *testing.T, createFSFunc func(t *testing.T) watcherMut
 // the watch was started with.
 func watcherStopDelivery(t *testing.T, createFSFunc func(t *testing.T) watcherMutateFS) {
 	t.Run("WatchStopDelivery", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("skipping watcher stop-delivery timing case in -short/deflake; close/cancel semantics are still exercised by non-short conformance runs")
+		}
 		t.Parallel()
 
 		t.Run("Closed", func(t *testing.T) {

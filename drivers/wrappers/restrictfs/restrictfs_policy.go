@@ -71,6 +71,7 @@ var DefaultMarkers = []string{"AGE-SECRET-KEY-", "\"private_key\"", "PuTTY-User-
 // macOS open the same file by, and the files that hold a private key as text.
 type SensitiveFilePolicy struct {
 	patterns []string
+	names    nameIndex
 	markers  [][]byte
 }
 
@@ -95,7 +96,7 @@ func NewSensitiveFilePolicy(patterns, markers []string) (*SensitiveFilePolicy, e
 	if len(markers) == 0 {
 		markers = DefaultMarkers
 	}
-	policy := &SensitiveFilePolicy{patterns: folded}
+	policy := &SensitiveFilePolicy{patterns: folded, names: newNameIndex(folded)}
 	for _, marker := range markers {
 		if marker == "" {
 			return nil, errors.New("restrictfs: an empty marker is in every file")
@@ -136,12 +137,12 @@ func holdsPrivateKey(content []byte) bool {
 // name.
 func (policy *SensitiveFilePolicy) Restricted(name string) bool {
 	if isPlain(name) {
-		return patternutil.Match(policy.patterns, name)
+		return policy.names.match(name)
 	}
 	name = strings.ReplaceAll(name, pathutil.WindowsSeparator, pathutil.UnixSeparator)
 
-	return patternutil.Match(policy.patterns, foldPath(name, false)) ||
-		(strings.Contains(name, ":") && patternutil.Match(policy.patterns, foldPath(name, true)))
+	return policy.names.match(foldPath(name, false)) ||
+		(strings.Contains(name, ":") && policy.names.match(foldPath(name, true)))
 }
 
 // isPlain reports whether folding leaves name as it is, which is the usual case

@@ -87,6 +87,10 @@ type Options struct {
 	// policy marks, whichever name or link leads to it, and also while it does
 	// not exist or after it was replaced.
 	Files []string `yaml:"files"`
+	// MountPoints are paths in the wrapped file system that somebody chose to
+	// mount something at, such as "secrets". One that the policy would restrict
+	// for its name is not, and what is in it is judged by its path from there.
+	MountPoints []string `yaml:"mountPoints"`
 }
 
 // restrictFS passes on to an inner file system what its policy leaves alone.
@@ -111,11 +115,15 @@ func New(inner types.FS, opts Options) (types.FS, error) {
 		return nil, errors.New("restrictfs: Patterns configure the shipped policy and cannot be combined with a Policy")
 	}
 
+	exempted, err := exemptMounts(policy, opts.MountPoints)
+	if err != nil {
+		return nil, err
+	}
 	files, err := newHostFiles(opts.Files)
 	if err != nil {
 		return nil, err
 	}
-	fsys := &restrictFS{inner: inner, policy: policy, files: files}
+	fsys := &restrictFS{inner: inner, policy: exempted, files: files}
 	if watcher, ok := inner.(types.Watcher); ok {
 		return &watchRestrictFS{restrictFS: fsys, watcher: watcher}, nil
 	}

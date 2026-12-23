@@ -30,6 +30,9 @@ list has the last word.
   configuration. They are restricted beside the policy, by `os.SameFile` and not by name, and looked
   up at each use because a renewed key is another file. `FilesOnly` is the policy for a wrapper that
   restricts nothing else.
+- `Options.MountPoints` is new: somebody chose to mount a tree at `secrets`, so the name of a mount
+  point is not held against what is in it. The policy judges the path from the mount point on, and
+  only where it would restrict the mount point itself.
 
 ## What merged while this spec waited
 

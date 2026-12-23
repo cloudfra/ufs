@@ -80,7 +80,7 @@ var DefaultMarkers = []string{"AGE-SECRET-KEY-", "\"private_key\"", "PuTTY-User-
 
 // SensitiveFilePolicy restricts the files and folders that go by a name key
 // material goes by, in any case and in the other spellings that Windows and
-// macOS open the same file by, and the files that hold a private key as text.
+// macOS open the same file by, and the files that hold a private key or are a store of keys or passwords.
 type SensitiveFilePolicy struct {
 	patterns []string
 	names    nameIndex
@@ -91,7 +91,7 @@ type SensitiveFilePolicy struct {
 // where empty means [DefaultPatterns] and [DefaultMarkers]. A pattern is a [path.Match] pattern for a whole path
 // or for one component of it, so ".ssh" restricts everything below a folder of
 // that name. A marker is a text found anywhere in a file, in this very case. A
-// private key in PEM is found whatever the markers are. It reports an error for a
+// private key or a key store is found whatever the markers are. It reports an error for a
 // malformed pattern and for an empty marker.
 func NewSensitiveFilePolicy(patterns, markers []string) (*SensitiveFilePolicy, error) {
 	if len(patterns) == 0 {
@@ -119,8 +119,12 @@ func NewSensitiveFilePolicy(patterns, markers []string) (*SensitiveFilePolicy, e
 	return policy, nil
 }
 
-// Sensitive reports whether content holds a private key in PEM or a marker.
+// Sensitive reports whether content is or holds a private key, a key store, a
+// password database or a marker.
 func (policy *SensitiveFilePolicy) Sensitive(content []byte) bool {
+	if holdsKeyStore(content) {
+		return true
+	}
 	if isUTF16(content) {
 		content = bytes.ReplaceAll(content, []byte{0}, nil)
 	}

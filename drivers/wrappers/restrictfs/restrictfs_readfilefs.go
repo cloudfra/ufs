@@ -18,6 +18,7 @@ package restrictfs
 
 import (
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
 func (fsys *restrictFS) ReadFile(name string) ([]byte, error) {
@@ -25,5 +26,13 @@ func (fsys *restrictFS) ReadFile(name string) ([]byte, error) {
 		return nil, err
 	}
 
-	return fsys.inner.ReadFile(name)
+	content, err := fsys.inner.ReadFile(name)
+	if err != nil {
+		return nil, err
+	}
+	if fsys.scan != nil && len(content) <= fsys.scan.limit && fsys.scan.policy.Sensitive(content) {
+		return nil, ufserrors.NewPathError(types.OpReadFile, name, ErrProtected)
+	}
+
+	return content, nil
 }

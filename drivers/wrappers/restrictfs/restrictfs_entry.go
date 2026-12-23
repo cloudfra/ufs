@@ -126,23 +126,31 @@ func (f *guardedFolder) ReadDir(count int) ([]fs.DirEntry, error) {
 	return f.fsys.guardEntries(f.dir, entries), err
 }
 
-// guardHandle returns file, the handle opened at place, so that it says no more
-// than the file system does. It is adapted with [polyfills.ToFile], which drops
-// no capability.
-func (fsys *restrictFS) guardHandle(at place, file fs.File) (types.File, error) {
+// access is what a handle was opened for.
+type access struct {
+	// reads says that the handle can be read.
+	reads bool
+	// keeps says that opening it left the content of the file as it was.
+	keeps bool
+}
+
+// guardHandle returns file, the handle opened at place, unless its content is
+// restricted. The handle of a folder is guarded and that of a file is passed on
+// as it is, with every capability it has. An error closes it.
+func (fsys *restrictFS) guardHandle(at place, file fs.File, opened access) (types.File, error) {
 	adapted := polyfills.ToFile(file)
-	folder, ok := adapted.(folderHandle)
-	if !ok {
-		return adapted, nil
-	}
-	// A handle of the host is a [fs.ReadDirFile] for a file too.
-	info, err := folder.Stat()
+	info, err := adapted.Stat()
 	if err != nil {
-		return nil, ufserrors.Join(err, folder.Close())
+		return nil, ufserrors.Join(err, adapted.Close())
 	}
-	if !info.IsDir() {
-		return adapted, nil
+	if folder, ok := adapted.(folderHandle); ok && info.IsDir() {
+		return &guardedFolder{folderHandle: folder, fsys: fsys, dir: at}, nil
+	}
+	if opened.keeps && fsys.scan.judges(info) {
+		if err := fsys.refuseContent(types.OpOpen, at.name, adapted, opened.reads); err != nil {
+			return nil, ufserrors.Join(err, adapted.Close())
+		}
 	}
 
-	return &guardedFolder{folderHandle: folder, fsys: fsys, dir: at}, nil
+	return adapted, nil
 }

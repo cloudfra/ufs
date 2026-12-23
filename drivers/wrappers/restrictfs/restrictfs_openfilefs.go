@@ -15,11 +15,14 @@
 package restrictfs
 
 // OpenFile is the [types.OpenFileFS] half of [types.FS], refused whatever the
-// flags ask for.
+// flags ask for. A file with restricted content can only be replaced: one that
+// could be made longer would become too large to be judged.
 
 import (
 	"io/fs"
+	"os"
 
+	"github.com/cloudfra/ufs/drivers/polyfills"
 	"github.com/cloudfra/ufs/drivers/types"
 )
 
@@ -33,5 +36,7 @@ func (fsys *restrictFS) OpenFile(name string, flag int, perm fs.FileMode) (types
 		return nil, err
 	}
 
-	return fsys.guardHandle(at, file)
+	reads, _ := polyfills.OpenFileAccess(flag)
+
+	return fsys.guardHandle(at, file, access{reads: reads, keeps: flag&os.O_TRUNC == 0})
 }

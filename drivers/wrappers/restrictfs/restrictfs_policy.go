@@ -15,6 +15,8 @@
 package restrictfs
 
 import (
+	"bytes"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -33,6 +35,9 @@ type Policy interface {
 	// file system, is restricted. A wrapper asks it about the path a caller used
 	// and about every path that one leads to.
 	Restricted(name string) bool
+	// Sensitive reports whether content, all of a small file, restricts the file
+	// that holds it. It must not keep content.
+	Sensitive(content []byte) bool
 }
 
 // FilesOnly is the policy that marks nothing, for a wrapper that restricts the
@@ -42,6 +47,8 @@ var FilesOnly Policy = filesOnly{}
 type filesOnly struct{}
 
 func (filesOnly) Restricted(string) bool { return false }
+
+func (filesOnly) Sensitive([]byte) bool { return false }
 
 // DefaultPatterns is the shipped catalog of names that hold key material or
 // credentials, in lower case.
@@ -55,18 +62,25 @@ var DefaultPatterns = []string{
 	".ssh", ".gnupg", ".aws", ".kube", "secrets",
 }
 
+// DefaultMarkers is the shipped catalog of texts that say a file holds a key,
+// beside the header of a private key in PEM.
+var DefaultMarkers = []string{"AGE-SECRET-KEY-", "\"private_key\"", "PuTTY-User-Key-File-"}
+
 // SensitiveFilePolicy restricts the files and folders that go by a name key
 // material goes by, in any case and in the other spellings that Windows and
-// macOS open the same file by.
+// macOS open the same file by, and the files that hold a private key as text.
 type SensitiveFilePolicy struct {
 	patterns []string
+	markers  [][]byte
 }
 
-// NewSensitiveFilePolicy returns the shipped policy over patterns, where empty
-// means [DefaultPatterns]. A pattern is a [path.Match] pattern for a whole path
+// NewSensitiveFilePolicy returns the shipped policy over patterns and markers,
+// where empty means [DefaultPatterns] and [DefaultMarkers]. A pattern is a [path.Match] pattern for a whole path
 // or for one component of it, so ".ssh" restricts everything below a folder of
-// that name. It reports an error for a malformed pattern.
-func NewSensitiveFilePolicy(patterns []string) (*SensitiveFilePolicy, error) {
+// that name. A marker is a text found anywhere in a file, in this very case. A
+// private key in PEM is found whatever the markers are. It reports an error for a
+// malformed pattern and for an empty marker.
+func NewSensitiveFilePolicy(patterns, markers []string) (*SensitiveFilePolicy, error) {
 	if len(patterns) == 0 {
 		patterns = DefaultPatterns
 	}
@@ -78,7 +92,44 @@ func NewSensitiveFilePolicy(patterns []string) (*SensitiveFilePolicy, error) {
 		folded[i] = foldCase(pattern)
 	}
 
-	return &SensitiveFilePolicy{patterns: folded}, nil
+	if len(markers) == 0 {
+		markers = DefaultMarkers
+	}
+	policy := &SensitiveFilePolicy{patterns: folded}
+	for _, marker := range markers {
+		if marker == "" {
+			return nil, errors.New("restrictfs: an empty marker is in every file")
+		}
+		policy.markers = append(policy.markers, []byte(marker))
+	}
+
+	return policy, nil
+}
+
+// Sensitive reports whether content holds a private key in PEM or a marker.
+func (policy *SensitiveFilePolicy) Sensitive(content []byte) bool {
+	return holdsPrivateKey(content) || slices.ContainsFunc(policy.markers, func(marker []byte) bool {
+		return bytes.Contains(content, marker)
+	})
+}
+
+// holdsPrivateKey reports whether content has a PEM header whose label names a
+// private key, as those of OpenSSH, PKCS #1, PKCS #8 and PGP do.
+func holdsPrivateKey(content []byte) bool {
+	const label = "PRIVATE KEY"
+	for {
+		before, after, found := bytes.Cut(content, []byte(label))
+		if !found {
+			return false
+		}
+		start := bytes.TrimRightFunc(before, func(r rune) bool {
+			return r == ' ' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9'
+		})
+		if bytes.HasSuffix(start, []byte("-----")) && bytes.HasPrefix(before[len(start):], []byte("BEGIN ")) {
+			return true
+		}
+		content = after
+	}
 }
 
 // Restricted reports whether name or a folder it is in goes by a restricted

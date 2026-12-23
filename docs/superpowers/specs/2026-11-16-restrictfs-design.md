@@ -33,6 +33,16 @@ list has the last word.
 - `Options.MountPoints` is new: somebody chose to mount a tree at `secrets`, so the name of a mount
   point is not held against what is in it. The policy judges the path from the mount point on, and
   only where it would restrict the mount point itself.
+- Content is judged when a file is opened and not while it is read, which settles open decision 7 for
+  withholding the whole file. A scan that follows a read misses a header in front of the offset where
+  a range request starts, and it cuts off a large file at a chance match. So a file up to
+  `Options.ScanBytes`, 64 KiB by default, is read once in `Open`, `OpenFile`, `ReadFile` and
+  `ExternalPath`, and a larger one is judged by its name only. `Policy.Sensitive` takes the whole
+  content and reports a `bool`, there is no `ChunkBytes`, and a file that may be read comes with the
+  inner handle itself, so `Seek`, `Name` and `Fd` work as before.
+- `OpenFile` refuses to change a file with restricted content without `O_TRUNC`: one that could be made
+  longer would become too large to be judged. Replacing, renaming and removing it are allowed.
+- `DefaultMarkers` has `PuTTY-User-Key-File-` as well, and not `y"a29."`, which is too short.
 
 ## What merged while this spec waited
 

@@ -26,6 +26,10 @@
 // with it is refused as well. Hard links are entries of their own, each judged by
 // its own name.
 //
+// A policy may also judge content. A small file is looked into when it is opened,
+// and refused then; a listing does not know yet and describes it in full. What
+// somebody writes to a file that is open already is not looked at again.
+//
 // Put the wrapper outermost, around the file system that [ufs.New] returned. A
 // guard below a mount point does not see what a sibling mount or an archive
 // opened above it serves. It is a guard in process and not a sandbox: a caller
@@ -82,6 +86,13 @@ type Options struct {
 	// Patterns are the names the shipped policy restricts, see
 	// [NewSensitiveFilePolicy]. Empty selects [DefaultPatterns].
 	Patterns []string `yaml:"patterns"`
+	// Markers are the texts the shipped policy restricts a file for, see
+	// [NewSensitiveFilePolicy]. Empty selects [DefaultMarkers].
+	Markers []string `yaml:"markers"`
+	// ScanBytes is the size up to which a file is read when it is opened, so that
+	// the policy can judge its content. Zero selects 64 KiB, and a negative one
+	// leaves content alone. What is larger is judged by its name only.
+	ScanBytes int `yaml:"scanBytes"`
 	// Files are paths on the host of files that belong to the application, such
 	// as its own key and configuration. Each is restricted beside what the
 	// policy marks, whichever name or link leads to it, and also while it does
@@ -98,6 +109,7 @@ type restrictFS struct {
 	inner  types.FS
 	policy Policy
 	files  hostFiles
+	scan   *scanner
 }
 
 // New returns a wrapper around inner that restricts the entries its policy
@@ -106,13 +118,13 @@ type restrictFS struct {
 func New(inner types.FS, opts Options) (types.FS, error) {
 	policy := opts.Policy
 	if policy == nil {
-		shipped, err := NewSensitiveFilePolicy(opts.Patterns)
+		shipped, err := NewSensitiveFilePolicy(opts.Patterns, opts.Markers)
 		if err != nil {
 			return nil, err
 		}
 		policy = shipped
-	} else if len(opts.Patterns) > 0 {
-		return nil, errors.New("restrictfs: Patterns configure the shipped policy and cannot be combined with a Policy")
+	} else if len(opts.Patterns) > 0 || len(opts.Markers) > 0 {
+		return nil, errors.New("restrictfs: Patterns and Markers configure the shipped policy and cannot be combined with a Policy")
 	}
 
 	exempted, err := exemptMounts(policy, opts.MountPoints)
@@ -123,7 +135,7 @@ func New(inner types.FS, opts Options) (types.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	fsys := &restrictFS{inner: inner, policy: exempted, files: files}
+	fsys := &restrictFS{inner: inner, policy: exempted, files: files, scan: newScanner(policy, opts.ScanBytes)}
 	if watcher, ok := inner.(types.Watcher); ok {
 		return &watchRestrictFS{restrictFS: fsys, watcher: watcher}, nil
 	}
@@ -141,7 +153,7 @@ func (fsys *restrictFS) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 
-	return fsys.guardHandle(place, file)
+	return fsys.guardHandle(place, file, access{reads: true, keeps: true})
 }
 
 func (fsys *restrictFS) Close() error {

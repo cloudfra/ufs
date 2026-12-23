@@ -461,6 +461,7 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	defer ufsTesting.ValidateClose(t, inner)()
 	for name, opts := range map[string]Options{
 		"malformed pattern":        {Patterns: []string{"["}},
+		"markers beside a policy":  {Markers: []string{"x"}, Policy: FilesOnly},
 		"patterns beside a policy": {Patterns: []string{"*.key"}, Policy: FilesOnly},
 	} {
 		if _, err := New(inner, opts); err == nil {

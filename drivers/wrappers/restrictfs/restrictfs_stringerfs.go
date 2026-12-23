@@ -26,8 +26,12 @@ import (
 
 // String says that a policy is in place and how large it is, not what is in it.
 func (fsys *restrictFS) String() string {
-	policy := map[string]any{"type": fmt.Sprintf("%T", fsys.policy)}
-	if shipped, ok := fsys.policy.(*SensitiveFilePolicy); ok {
+	configured := fsys.policy
+	if exempted, ok := configured.(*mountPolicy); ok {
+		configured = exempted.Policy
+	}
+	policy := map[string]any{"type": fmt.Sprintf("%T", configured)}
+	if shipped, ok := configured.(*SensitiveFilePolicy); ok {
 		policy["patterns"] = strconv.Itoa(len(shipped.patterns))
 	}
 

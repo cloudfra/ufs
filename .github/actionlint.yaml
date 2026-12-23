@@ -20,4 +20,3 @@ self-hosted-runner:
     - small
     - large
     - root
-    - desktop-experience

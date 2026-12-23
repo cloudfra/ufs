@@ -72,8 +72,8 @@ func createStagedFS(t *testing.T, args Args, createFSFunc func(t *testing.T) typ
 			if _, err := fsys.ReadFile("staged/f.txt"); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("ReadFile() before Close = %v, want ErrNotExist", err)
 			}
-			if err := f.Sync(); err != nil {
-				t.Errorf("Sync() = %v, want nil", err)
+			if err := f.Sync(); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+				t.Errorf("Sync() = %v, want nil or ErrUnsupported", err)
 			}
 			if err := f.Close(); err != nil {
 				t.Fatalf("Close() = %v, want nil", err)

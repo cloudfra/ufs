@@ -18,8 +18,10 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"reflect"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/fsutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
 
@@ -27,9 +29,20 @@ import (
 // The parent directory of destFilename must already exist. The destination file
 // is created (or truncated) via [types.WriteFS]. An error from closing the
 // destination file is returned, since the copy may not have been persisted.
+//
+// Like cp, a copy that fails partway leaves what it wrote. Wrap destFS with
+// [github.com/cloudfra/ufs/drivers/wrappers/wholefs] to leave nothing.
 func Copy(srcFS fs.FS, srcFilename string, destFS fs.FS, destFilename string) error {
-	if copyFS, ok := srcFS.(types.CopyFileFS); ok && types.SameFS(srcFS, destFS) {
-		return copyFS.CopyFile(srcFilename, destFilename)
+	if types.SameFS(srcFS, destFS) {
+		if srcFilename == destFilename {
+			// Creating the destination would truncate what is to be copied.
+			return ufserrors.NewPathError(types.OpCopy, destFilename, fs.ErrExist)
+		}
+		// A wrapper around only one of them is bypassed by a copy inside the
+		// other, so only a file system and itself can take the short way.
+		if copyFS, ok := destFS.(types.CopyFileFS); ok && identical(srcFS, destFS) {
+			return copyFS.CopyFile(srcFilename, destFilename)
+		}
 	}
 	copyDestFS, ok := destFS.(types.CreateFileFS)
 	if !ok {
@@ -50,10 +63,14 @@ func Copy(srcFS fs.FS, srcFilename string, destFS fs.FS, destFilename string) er
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(dfp, sfp); err != nil {
-		return ufserrors.Join(err, dfp.Close())
-	}
+	_, err = io.Copy(dfp, sfp)
 	// Backends that buffer writes (object stores, databases) only persist the
 	// data on Close, so a failed Close is a failed copy.
-	return dfp.Close()
+	return fsutil.FinishWrite(dfp, err)
+}
+
+// identical reports whether a and b are one value. A value that cannot be
+// compared is not identical to anything.
+func identical(a, b fs.FS) bool {
+	return reflect.ValueOf(a).Comparable() && reflect.ValueOf(b).Comparable() && a == b
 }

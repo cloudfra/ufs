@@ -52,6 +52,8 @@ type StagedFile interface {
 	// Sync asks for the content to be on stable storage, and makes Close put
 	// the new name there too, so that the file survives a crash of the machine
 	// once Close has returned nil. Call it after the last write.
+	// A back end without stable storage, or with no way to ask for it, reports
+	// an error wrapping [errors.ErrUnsupported].
 	Sync() error
 
 	// Abort drops what was written and leaves name as it was. It does nothing

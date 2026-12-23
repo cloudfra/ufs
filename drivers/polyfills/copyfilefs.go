@@ -22,6 +22,7 @@ import (
 	"os"
 
 	"github.com/cloudfra/ufs/drivers/types"
+	"github.com/cloudfra/ufs/internal/fsutil"
 	"github.com/cloudfra/ufs/internal/pathutil"
 	"github.com/cloudfra/ufs/internal/ufserrors"
 )
@@ -161,5 +162,5 @@ func openSource(fsys fs.FS, srcPath string) (fs.File, fs.FileInfo, error) {
 // error rather than dropped.
 func copyInto(dst types.File, src fs.File) error {
 	_, copyErr := io.Copy(dst, src)
-	return ufserrors.Join(copyErr, dst.Close(), src.Close())
+	return ufserrors.Join(fsutil.FinishWrite(dst, copyErr), src.Close())
 }

@@ -16,7 +16,6 @@ package restrictfs
 
 import (
 	"io/fs"
-	"path"
 	"strings"
 	"time"
 
@@ -71,12 +70,18 @@ func (e *guardedEntry) Info() (fs.FileInfo, error) {
 // restrictsEntry is resolve for an entry of a folder that is resolved already,
 // so only the entry itself is left to look at.
 func (fsys *restrictFS) restrictsEntry(dir place, entry fs.DirEntry) (bool, error) {
-	name := path.Join(dir.name, entry.Name())
-	if dir.restricted || fsys.policy.Restricted(name) || fsys.isLink(name, entry.Type()) {
+	at := dir.join(entry.Name())
+	if fsys.marks(at) {
 		return true, nil
 	}
+	isArchive := entry.IsDir() && strings.HasSuffix(entry.Name(), archiveDirExt)
+	if entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 && !isArchive {
+		return false, nil
+	}
+	w := walk{fsys: fsys}
+	_, restricted, err := w.from(dir.resolved, entry.Name())
 
-	return entry.IsDir() && strings.HasSuffix(name, archiveDirExt) && fsys.restrictedArchive(name), nil
+	return restricted, err
 }
 
 // guardEntries wraps the entries of dir. The slice is new because the inner file

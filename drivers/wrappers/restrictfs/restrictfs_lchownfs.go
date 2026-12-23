@@ -14,7 +14,8 @@
 
 package restrictfs
 
-// Lchown is [types.LchownFS], refused as Chmod is.
+// Lchown is [types.LchownFS], refused as Chmod is. It changes a link and not what
+// the link leads to, so only the link has to be free.
 
 import (
 	"github.com/cloudfra/ufs/drivers/polyfills"
@@ -24,7 +25,7 @@ import (
 var _ types.LchownFS = (*restrictFS)(nil)
 
 func (fsys *restrictFS) Lchown(name string, uid int, gid int) error {
-	if _, err := fsys.admit(types.OpLchown, name); err != nil {
+	if _, err := fsys.admitWith(types.OpLchown, name, walk{fsys: fsys, keepLast: true}); err != nil {
 		return err
 	}
 

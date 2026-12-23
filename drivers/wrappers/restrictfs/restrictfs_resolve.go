@@ -18,6 +18,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/cloudfra/ufs/drivers/types"
@@ -28,88 +29,170 @@ import (
 // [types.MountedArchiveDirFS].
 const archiveDirExt = ".d"
 
+// maxHops is how many links one path may lead through, the limit of Linux. A
+// longer way is taken for a cycle.
+const maxHops = 40
+
 // place is where a name leads and whether a caller is kept from it.
 type place struct {
 	// name is the path as the caller spelled it.
 	name string
-	// restricted says that the policy marks the entry, or that it cannot be told
-	// which entry the name leads to.
+	// resolved is the path without the links that name leads through.
+	resolved string
+	// restricted says that the policy marks the entry, or a link on the way to
+	// it, or that it cannot be told which entry the name leads to.
 	restricted bool
+}
+
+// join is the place of an entry of the folder at, when it is not a link.
+func (at place) join(name string) place {
+	return place{
+		name:       path.Join(at.name, name),
+		resolved:   path.Join(at.resolved, name),
+		restricted: at.restricted,
+	}
 }
 
 // resolve finds the place name leads to by looking at each of its components. An
 // error says that one of them cannot be looked at, which refuses the operation:
 // what is there may be restricted.
 func (fsys *restrictFS) resolve(op types.OpType, name string) (place, error) {
+	return fsys.resolveWith(op, name, walk{fsys: fsys})
+}
+
+// resolveWith is resolve by a walk of the caller's choice.
+func (fsys *restrictFS) resolveWith(op types.OpType, name string, w walk) (place, error) {
 	if fsys.policy.Restricted(name) {
-		return place{name: name, restricted: true}, nil
+		return place{name: name, resolved: name, restricted: true}, nil
 	}
-	restricted, err := fsys.leadsAstray(name)
+	resolved, restricted, err := w.from(pathutil.CwdPath, name)
 	if err != nil {
 		return place{}, opError(op, name, err)
 	}
 
-	return place{name: name, restricted: restricted}, nil
+	return place{name: name, resolved: resolved, restricted: restricted}, nil
 }
 
-// leadsAstray reports whether a component of name makes it lead somewhere other
-// than its spelling says, or into a restricted archive.
-func (fsys *restrictFS) leadsAstray(name string) (bool, error) {
-	if pathutil.IsCwd(name) {
-		return false, nil
-	}
-	dir := pathutil.CwdPath
-	for rest, more := name, true; more; {
+// marks reports whether the policy restricts at by either of its paths.
+func (fsys *restrictFS) marks(at place) bool {
+	return at.restricted || fsys.policy.Restricted(at.name) ||
+		(at.resolved != at.name && fsys.policy.Restricted(at.resolved))
+}
+
+// walk follows one path through the links of the inner file system.
+type walk struct {
+	fsys *restrictFS
+	// hops counts the links followed.
+	hops int
+	// keepLast stops at a link that is the last component instead of following
+	// it, for an operation on the link itself.
+	keepLast bool
+}
+
+// from follows rest from the folder dir, which is resolved already, and returns
+// the path it leads to and whether that is restricted. A path that leads out of
+// the file system or in a circle is restricted, and so is one that a link takes
+// to where it cannot be looked at.
+func (w *walk) from(dir, rest string) (resolved string, restricted bool, err error) {
+	for rest != "" {
 		var component string
-		component, rest, more = strings.Cut(rest, pathutil.UnixSeparator)
-		current := path.Join(dir, component)
-		if fsys.restrictedArchive(current) {
-			return true, nil
+		component, rest, _ = strings.Cut(rest, pathutil.UnixSeparator)
+		switch component {
+		case "", pathutil.CwdPath:
+			continue
+		case "..":
+			if pathutil.IsCwd(dir) {
+				return dir, true, nil
+			}
+			dir = path.Dir(dir)
+			continue
 		}
-		info, err := fsys.inner.Lstat(current)
+		current := path.Join(dir, component)
+		if archive, ok := strings.CutSuffix(component, archiveDirExt); ok && w.fsys.IsMountedArchiveDir(current) {
+			// The content is where the archive itself is, which may be a link.
+			file := walk{fsys: w.fsys, hops: w.hops}
+			resolved, restricted, err := file.from(dir, archive)
+			if err != nil || restricted {
+				return current, restricted, err
+			}
+			w.hops = file.hops
+			current = resolved + archiveDirExt
+		}
+		info, err := w.fsys.inner.Lstat(current)
 		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
+			dir = path.Join(current, rest)
+			break
 		}
 		if err != nil {
-			return false, err
+			return w.stuck(current, err)
 		}
-		if fsys.isLink(current, info.Mode()) {
-			return true, nil
+		if target, ok := w.fsys.linkTarget(current, info.Mode()); ok {
+			if w.keepLast && rest == "" {
+				dir = current
+				break
+			}
+			w.hops++
+			relative, ok := relativeTarget(target)
+			if !ok || w.hops > maxHops || w.fsys.policy.Restricted(current) {
+				return current, true, nil
+			}
+			rest = relative + pathutil.UnixSeparator + rest
+			continue
 		}
-		if listed, err := fsys.isListed(dir, component); err != nil || !listed {
-			return true, err
-		}
-		if info.Mode().IsRegular() {
-			// Nothing is below a file, which the operation reports itself.
-			return false, nil
+		if listed, err := w.fsys.isListed(dir, component); err != nil {
+			return w.stuck(current, err)
+		} else if !listed {
+			return current, true, nil
 		}
 		dir = current
+		if info.Mode().IsRegular() {
+			// Nothing is below a file, which the operation reports itself.
+			dir = path.Join(current, rest)
+			break
+		}
 	}
 
-	return false, nil
+	return dir, !fs.ValidPath(dir) || w.fsys.policy.Restricted(dir), nil
 }
 
-// restrictedArchive reports whether name is the content folder of an archive
-// that is restricted itself.
-func (fsys *restrictFS) restrictedArchive(name string) bool {
-	archive, ok := strings.CutSuffix(name, archiveDirExt)
+// stuck is the end of a walk at a path that cannot be looked at. Behind a link
+// that is a refusal, because the link itself can still be described.
+func (w *walk) stuck(current string, err error) (string, bool, error) {
+	if w.hops > 0 {
+		return current, true, nil
+	}
 
-	return ok && fsys.policy.Restricted(archive) && fsys.IsMountedArchiveDir(name)
+	return current, false, err
 }
 
-// isLink reports whether the entry at name with the given mode leads elsewhere.
-// Windows has links that report no link type, such as junctions, and only
-// reading one tells it from the other irregular files.
-func (fsys *restrictFS) isLink(name string, mode fs.FileMode) bool {
-	if mode&fs.ModeSymlink != 0 {
-		return true
+// linkTarget returns where the entry at name with the given mode leads, when it
+// is a link. Windows has links that report no link type, such as junctions, and
+// only reading one tells it from the other irregular files. A link that cannot
+// be read has no target.
+func (fsys *restrictFS) linkTarget(name string, mode fs.FileMode) (target string, ok bool) {
+	if mode&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return "", false
 	}
-	if mode&fs.ModeIrregular == 0 {
-		return false
+	target, err := fsys.inner.ReadLink(name)
+	if err != nil {
+		return "", mode&fs.ModeSymlink != 0
 	}
-	_, err := fsys.inner.ReadLink(name)
 
-	return err == nil
+	return target, true
+}
+
+// relativeTarget spells the target of a link with slashes. It reports false for
+// one that does not lead from the folder of the link, and for one with a
+// backslash where that is no separator: the file system may be another
+// machine's, and only that one knows which it is.
+func relativeTarget(target string) (string, bool) {
+	target = filepath.ToSlash(target)
+	if target == "" || path.IsAbs(target) || filepath.VolumeName(target) != "" ||
+		strings.Contains(target, pathutil.WindowsSeparator) {
+		return "", false
+	}
+
+	return target, true
 }
 
 // isListed reports whether the folder dir lists component. Windows opens a file
@@ -153,8 +236,8 @@ func (fsys *restrictFS) holdsRestricted(at place) (bool, error) {
 		return false, err
 	}
 	for _, entry := range entries {
-		below := place{name: path.Join(at.name, entry.Name())}
-		if fsys.policy.Restricted(below.name) {
+		below := at.join(entry.Name())
+		if fsys.marks(below) {
 			return true, nil
 		}
 		if !entry.IsDir() {

@@ -61,13 +61,17 @@ func newTree(tb testing.TB, files map[string]string) (string, types.FS) {
 	return dir, openTree(tb, dir)
 }
 
-// openTree opens dir with [ufs.New] as the [types.FS] a wrapper takes.
+// openTree opens dir with [ufs.New] as the [types.FS] a wrapper takes. It is
+// closed with the test even if nothing wraps it, because Windows removes no
+// folder that is open.
 func openTree(tb testing.TB, dir string) types.FS {
 	tb.Helper()
 	fsys, err := ufs.New(tb.Context(), dir)
 	if err != nil {
 		tb.Fatalf("ufs.New(%q) = %v", dir, err)
 	}
+
+	tb.Cleanup(ufsTesting.ValidateClose(tb, fsys))
 
 	return fsys.(types.FS)
 }

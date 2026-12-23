@@ -48,14 +48,34 @@ const (
 )
 
 func newHTTPClient() *http.Client {
+	return NewRestrictedClient(10 * time.Minute)
+}
+
+// RestrictedDialer returns a dialer that connects only to public unicast
+// addresses: the address is judged after DNS resolution, at connect time, so
+// a name that resolves to a public address when it is checked and to a
+// private one when it is dialed (DNS rebinding) is still refused. It is the
+// guard every network fetch of this module goes through, archive downloads and
+// git clones alike.
+func RestrictedDialer() *net.Dialer {
+	return &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   dialControl,
+	}
+}
+
+// NewRestrictedClient returns an HTTP client that reaches only public
+// addresses: its connections go through [RestrictedDialer], every redirect is
+// checked the same way before it is followed (and refused if it leaves http or
+// https), and no proxy is used, since a proxy would make the connection
+// somewhere the dialer cannot judge. A timeout of 0 sets none, leaving the
+// request's context to bound it.
+func NewRestrictedClient(timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout: 10 * time.Minute,
+		Timeout: timeout,
 		Transport: &http.Transport{
-			DialContext: (&net.Dialer{
-				Timeout:   30 * time.Second,
-				KeepAlive: 30 * time.Second,
-				Control:   dialControl,
-			}).DialContext,
+			DialContext: RestrictedDialer().DialContext,
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {

@@ -382,6 +382,9 @@ func mergeDocument(keys, parents int) string {
 // TestEntryBudget pins what the budget charges at its boundary, so that a
 // document reports how much it needs before it is refused.
 func TestEntryBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping large entry-budget boundary test in -short/deflake; deterministic size accounting, not flake-prone")
+	}
 	t.Parallel()
 	// A plain entry costs itself plus a slot in the directory listing it, and a
 	// directory pays for its own entry as well, so the shape budgetDocument

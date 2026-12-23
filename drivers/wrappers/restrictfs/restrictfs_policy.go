@@ -121,9 +121,21 @@ func NewSensitiveFilePolicy(patterns, markers []string) (*SensitiveFilePolicy, e
 
 // Sensitive reports whether content holds a private key in PEM or a marker.
 func (policy *SensitiveFilePolicy) Sensitive(content []byte) bool {
+	if isUTF16(content) {
+		content = bytes.ReplaceAll(content, []byte{0}, nil)
+	}
+
 	return holdsPrivateKey(content) || slices.ContainsFunc(policy.markers, func(marker []byte) bool {
 		return bytes.Contains(content, marker)
 	})
+}
+
+// isUTF16 reports whether content may be text in UTF-16. Either it starts with a
+// byte order mark, or one byte of its first character is zero. What is looked for
+// is ASCII, which has a zero in every character.
+func isUTF16(content []byte) bool {
+	return bytes.HasPrefix(content, []byte{0xff, 0xfe}) || bytes.HasPrefix(content, []byte{0xfe, 0xff}) ||
+		len(content) > 1 && (content[0] == 0) != (content[1] == 0)
 }
 
 // holdsPrivateKey reports whether content has a PEM header whose label names a

@@ -312,6 +312,12 @@ writes each file through the nest, which sends every name to the file system
 that holds it. `BatchCreate` in `drivers/testing` covers the interface for
 `WriteFS` drivers.
 
+boltFS writes a batch in one transaction with `bolt.DB.Batch`
+(`drivers/boltfs/boltfs_batchcreatefs.go`), so concurrent calls share it and a
+refused call is retried alone, failing only itself; `batchMaxDelay` bounds how
+long a call waits for company. Names and records are encoded before the
+transaction opens, and watchers are notified once it has committed.
+
 ### Concurrency
 
 A file system is safe for concurrent operations, but an open handle belongs to

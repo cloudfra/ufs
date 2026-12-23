@@ -30,6 +30,8 @@ var keyTexts = []*regexp.Regexp{
 		"(?:\\\\+[nrt]|[\\s\"'`+,;\\\\#*>|])*" + `(?:[A-Za-z0-9+/]{16}|[A-Z][A-Za-z-]+: )`),
 	regexp.MustCompile(`AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{50}`),
 	regexp.MustCompile(`"private_key"\s*:\s*"[A-Za-z0-9+/=_-]{32}`),
+	// WireGuard, whose keys are 32 bytes.
+	regexp.MustCompile(`PrivateKey[ \t]*=[ \t]*[A-Za-z0-9+/]{43}=`),
 }
 
 // holdsKeyText reports whether content has a private key in text.

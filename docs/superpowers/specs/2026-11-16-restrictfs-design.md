@@ -62,7 +62,7 @@ list has the last word.
 - Key material without a text header is found by its structure: private keys in DER, PKCS #12, Java key
   stores that hold more than certificates, and KeePass databases.
 - A key in text counts only with the beginning of the key itself behind its header, because source code
-  and documentation have the header too. `DefaultMarkers` has `PuTTY-User-Key-File-`, and not
+  and documentation have the header too. The configuration of WireGuard is known as well. `DefaultMarkers` has `PuTTY-User-Key-File-`, and not
   `y"a29."`, which is too short.
 
 ## What merged while this spec waited

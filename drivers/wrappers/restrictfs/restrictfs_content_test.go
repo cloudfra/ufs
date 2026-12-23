@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
 	"errors"
@@ -97,6 +98,8 @@ func TestSensitiveContent(t *testing.T) {
 		strings.ReplaceAll(privateKeyPEM(t, "PRIVATE KEY"), "\n", "\r\n> "),
 		strings.Replace(privateKeyPEM(t, "RSA PRIVATE KEY"), "\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n", 1),
 		"PuTTY-User-Key-" + "File-3: ssh-ed25519",
+		"[Interface]\nPrivateKey = " + base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\nAddress = 10.0.0.2/32\n",
+		"[Interface]\r\nPrivateKey=" + base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"# created: today\nAGE-SECRET-" + "KEY-1" + strings.Repeat("Q", 58),
 		"AGE-SECRET-" + "KEY-PQ-1" + strings.Repeat("Q", 58),
 	} {
@@ -115,6 +118,9 @@ func TestSensitiveContent(t *testing.T) {
 		"-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n",
 		"-----BEGIN PRIVATE KEY-----\n<your key>\n-----END PRIVATE KEY-----\n",
 		`key, ok := fields["private_key"]`, `{"private_key": "YOUR_KEY"}`, `{"private_key": ""}`,
+		"[Interface]\nPrivateKey = <the key of this machine>\n",
+		"[Peer]\nPublicKey = " + base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n",
+		"PrivateKey = " + strings.Repeat("a", 60), "server.PrivateKey = parsedPrivateKeyOfTheServerThatWasConfigured()",
 		"age writes AGE-SECRET-KEY-1... to the file",
 	} {
 		if policy.Sensitive([]byte(content)) {

@@ -38,8 +38,9 @@ list has the last word.
 - `BatchCreate` and the filename iterators are not implemented. The shared suite holds a native
   `BatchCreate` to all or nothing, no file system here has the iterators, and the fallbacks of both go
   through the guarded methods.
-- `DefaultPatterns` has `*.ppk`, `.gnupg`, `.aws`, `.kube`, `.netrc`, `_netrc`, `.pgpass`,
-  `.git-credentials` and `.htpasswd` as well.
+- `DefaultPatterns` is longer than the list below: it also has the names of other key stores, password
+  managers and credential files of common tools. A name that ordinary files have as well, such as
+  `.npmrc`, `credentials` or `*.gpg`, is left out.
 - `Options.Files` is new: paths on the host of the application's own files, such as its key and its
   configuration. They are restricted beside the policy, by `os.SameFile` and not by name, and looked
   up at each use because a renewed key is another file. `FilesOnly` is the policy for a wrapper that

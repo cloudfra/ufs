@@ -24,11 +24,20 @@
 // tell: one that leads out of the file system or in a circle, or a short name of
 // Windows. An operation on a folder that would move or remove a restricted entry
 // with it is refused as well. Hard links are entries of their own, each judged by
-// its own name.
+// its own name, except for the application's own files in [Options], which are
+// found by which file they are.
 //
 // A policy may also judge content. A small file is looked into when it is opened,
 // and refused then; a listing does not know yet and describes it in full. What
 // somebody writes to a file that is open already is not looked at again.
+//
+// Some secrets are not found: a key without a text header under a clean name, such
+// as a PKCS #12 file called backup.bin, text in UTF-16, and what is packed
+// in an archive that somebody downloads whole. "*.pem" on the other hand also
+// marks public certificates, which often go by it.
+//
+// Every component of a path is looked at with a Lstat of its own, which is a
+// request each on a remote file system.
 //
 // Put the wrapper outermost, around the file system that [ufs.New] returned. A
 // guard below a mount point does not see what a sibling mount or an archive

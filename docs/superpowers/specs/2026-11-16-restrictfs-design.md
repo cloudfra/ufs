@@ -26,6 +26,20 @@ asked for on 2026-11-26: `restrictfs` "with separate policies".
 The sections below are the design as it was reviewed. Where the implementation departs from it, this
 list has the last word.
 
+- `Lstat` tells what is a link, not `ReadLink`. A local file answers `EINVAL` to `ReadLink`, which does
+  not match `fs.ErrInvalid`.
+- `Rename` and `RemoveAll` also refuse a folder with a restricted entry somewhere below it, and
+  `Rename` refuses with an `*os.LinkError`, as `types.RenameFS` asks.
+- A short name of Windows, such as `ID_ED2~1`, is restricted and not resolved: a component with a `~`
+  has to be in the listing of its folder.
+- `ExternalPath` returns `ErrProtected` beside the empty string, as `types.ExternalPathGetFS` asks.
+- `Stat` of a link to a restricted entry answers with zero values. The table in Links says so and the
+  test list says otherwise.
+- `BatchCreate` and the filename iterators are not implemented. The shared suite holds a native
+  `BatchCreate` to all or nothing, no file system here has the iterators, and the fallbacks of both go
+  through the guarded methods.
+- `DefaultPatterns` has `*.ppk`, `.gnupg`, `.aws`, `.kube`, `.netrc`, `_netrc`, `.pgpass`,
+  `.git-credentials` and `.htpasswd` as well.
 - `Options.Files` is new: paths on the host of the application's own files, such as its key and its
   configuration. They are restricted beside the policy, by `os.SameFile` and not by name, and looked
   up at each use because a renewed key is another file. `FilesOnly` is the policy for a wrapper that

@@ -19,16 +19,19 @@ import (
 	"reflect"
 	"slices"
 	"testing"
-
-	"github.com/cloudfra/ufs/drivers/types"
 )
 
 // surface is every method the wrapper offers. A method that is not here has not
 // been checked against the policy, so adding one means adding its refusal.
+// BatchCreate is absent on purpose: a native one promises a batch that is
+// written whole or not at all, and without it [ops.BatchCreate] goes through
+// OpenFile.
 var surface = []string{
-	"Close", "Create", "DeviceInfo", "InnerFS", "IsMountedArchiveDir", "IsSame",
-	"Lstat", "MkdirAll", "Open", "OpenFile", "ReadDir", "ReadFile", "ReadLink",
-	"Release", "Remove", "RemoveAll", "Rename", "Stat", "String", "URI",
+	"Chmod", "Chown", "Chtimes", "Close", "ClosestParent",
+	"CopyFile", "Create", "DeviceInfo", "ExternalPath", "Glob", "InnerFS",
+	"IsMountedArchiveDir", "IsSame", "Lchown", "Lstat", "Mkdir", "MkdirAll",
+	"Open", "OpenFile", "ReadDir", "ReadFile", "ReadLink", "Release", "Remove",
+	"RemoveAll", "Rename", "Stat", "String", "URI", "Watch", "WriteFile",
 }
 
 // TestSurface keeps an interface of the inner file system from reaching a caller
@@ -43,7 +46,7 @@ func TestSurface(t *testing.T) {
 	if !slices.Equal(got, surface) {
 		t.Errorf("the wrapper has the methods %q, want %q", got, surface)
 	}
-	for _, typ := range []reflect.Type{fsys.Elem(), reflect.TypeFor[guardedEntry]()} {
+	for _, typ := range []reflect.Type{reflect.TypeFor[restrictFS](), reflect.TypeFor[guardedEntry]()} {
 		for field := range typ.Fields() {
 			if field.Anonymous || field.IsExported() {
 				t.Errorf("%v exposes its field %s", typ, field.Name)
@@ -75,8 +78,5 @@ func TestInnerHandlesAreNotListed(t *testing.T) {
 		Readdir(count int) ([]fs.FileInfo, error)
 	}); ok {
 		t.Error("the handle of a folder lists around the policy with Readdir")
-	}
-	if _, ok := fsys.(types.Watcher); ok {
-		t.Error("the wrapper claims to watch, which nothing here checks")
 	}
 }

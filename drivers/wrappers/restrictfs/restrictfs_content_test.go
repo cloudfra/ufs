@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/cloudfra/ufs/drivers/types"
 )
@@ -44,6 +46,35 @@ func privateKeyPEM(t *testing.T, label string) string {
 	}
 
 	return string(pem.EncodeToMemory(&pem.Block{Type: label, Bytes: der}))
+}
+
+// TestSensitiveContentInUTF16 finds a key in the encoding that PowerShell on
+// Windows gives a file it redirects text to.
+func TestSensitiveContentInUTF16(t *testing.T) {
+	policy, err := NewSensitiveFilePolicy(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for order, encoding := range map[string]binary.AppendByteOrder{"little": binary.LittleEndian, "big": binary.BigEndian} {
+		for _, mark := range []string{"\ufeff", ""} {
+			encode := func(text string) []byte {
+				var encoded []byte
+				for _, unit := range utf16.Encode([]rune(mark + text)) {
+					encoded = encoding.AppendUint16(encoded, unit)
+				}
+
+				return encoded
+			}
+			for _, text := range []string{privateKeyPEM(t, "PRIVATE KEY"), "my key, für später\n" + "PuTTY-User-Key-" + "File-3"} {
+				if !policy.Sensitive(encode(text)) {
+					t.Errorf("Sensitive(%.20q in UTF-16, %s endian, mark %q) = false, want true", text, order, mark)
+				}
+			}
+			if policy.Sensitive(encode(privateKeyPEM(t, "PUBLIC KEY"))) {
+				t.Errorf("Sensitive(a public key in UTF-16, %s endian, mark %q) = true, want false", order, mark)
+			}
+		}
+	}
 }
 
 func TestSensitiveContent(t *testing.T) {

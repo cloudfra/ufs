@@ -102,6 +102,9 @@ func assertSameFiles(t *testing.T, got, want fs.FS) {
 }
 
 func TestXzLargeDictionary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping large xz dictionary test in -short/deflake; deterministic decoder coverage, not flake-prone")
+	}
 	want, err := New(t.Context(), testXzArchive)
 	if err != nil {
 		t.Fatal(err)

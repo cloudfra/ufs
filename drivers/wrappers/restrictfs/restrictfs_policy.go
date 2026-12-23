@@ -35,6 +35,14 @@ type Policy interface {
 	Restricted(name string) bool
 }
 
+// FilesOnly is the policy that marks nothing, for a wrapper that restricts the
+// Files of its [Options] and leaves every other name alone.
+var FilesOnly Policy = filesOnly{}
+
+type filesOnly struct{}
+
+func (filesOnly) Restricted(string) bool { return false }
+
 // DefaultPatterns is the shipped catalog of names that hold key material or
 // credentials, in lower case.
 var DefaultPatterns = []string{

@@ -18,11 +18,6 @@ import (
 	"testing"
 )
 
-// nothingRestricted is a policy that restricts nothing.
-type nothingRestricted struct{}
-
-func (nothingRestricted) Restricted(string) bool { return false }
-
 func TestSensitiveFilePolicyNames(t *testing.T) {
 	policy, err := NewSensitiveFilePolicy(nil)
 	if err != nil {

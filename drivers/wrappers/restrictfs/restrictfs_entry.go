@@ -35,8 +35,14 @@ func zeroValues(info fs.FileInfo) fs.FileInfo {
 // more.
 type guardedEntry struct {
 	entry fs.DirEntry
-	fsys  *restrictFS
-	dir   place
+	list  *listing
+}
+
+// listing is what the entries of one listing share.
+type listing struct {
+	fsys       *restrictFS
+	dir        place
+	identities func() []fs.FileInfo
 }
 
 func (e *guardedEntry) Name() string {
@@ -56,7 +62,7 @@ func (e *guardedEntry) Info() (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	restricted, err := e.fsys.restrictsEntry(e.dir, e.entry)
+	restricted, err := e.list.restricts(e.entry, info)
 	if err != nil {
 		return nil, err
 	}
@@ -67,19 +73,19 @@ func (e *guardedEntry) Info() (fs.FileInfo, error) {
 	return info, nil
 }
 
-// restrictsEntry is resolve for an entry of a folder that is resolved already,
-// so only the entry itself is left to look at.
-func (fsys *restrictFS) restrictsEntry(dir place, entry fs.DirEntry) (bool, error) {
-	at := dir.join(entry.Name())
-	if fsys.marks(at) {
+// restricts is resolve for an entry of the listing, whose folder is resolved
+// already, so only the entry itself is left to look at.
+func (list *listing) restricts(entry fs.DirEntry, info fs.FileInfo) (bool, error) {
+	at := list.dir.join(entry.Name())
+	if list.fsys.marks(at) {
 		return true, nil
 	}
 	isArchive := entry.IsDir() && strings.HasSuffix(entry.Name(), archiveDirExt)
 	if entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 && !isArchive {
-		return false, nil
+		return list.fsys.isHostFile(at.resolved, info, list.identities), nil
 	}
-	w := walk{fsys: fsys}
-	_, restricted, err := w.from(dir.resolved, entry.Name())
+	w := walk{fsys: list.fsys}
+	_, restricted, err := w.from(list.dir.resolved, entry.Name())
 
 	return restricted, err
 }
@@ -90,10 +96,11 @@ func (fsys *restrictFS) guardEntries(dir place, entries []fs.DirEntry) []fs.DirE
 	if entries == nil {
 		return nil
 	}
+	list := &listing{fsys: fsys, dir: dir, identities: fsys.listedIdentities()}
 	wrapped := make([]guardedEntry, len(entries))
 	guarded := make([]fs.DirEntry, len(entries))
 	for i, entry := range entries {
-		wrapped[i] = guardedEntry{entry: entry, fsys: fsys, dir: dir}
+		wrapped[i] = guardedEntry{entry: entry, list: list}
 		guarded[i] = &wrapped[i]
 	}
 

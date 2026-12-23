@@ -39,7 +39,7 @@ func (fsys *restrictFS) ExternalPath(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := fsys.admitContent(name); err != nil {
+	if err := fsys.admitContent(types.OpExternalPath, name); err != nil {
 		return "", err
 	}
 
@@ -47,21 +47,21 @@ func (fsys *restrictFS) ExternalPath(name string) (string, error) {
 }
 
 // admitContent refuses name when Open would refuse it for its content.
-func (fsys *restrictFS) admitContent(name string) error {
+func (fsys *restrictFS) admitContent(op types.OpType, name string) error {
 	info, err := fsys.inner.Stat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return opError(types.OpExternalPath, name, err)
+		return opError(op, name, err)
 	}
 	if !fsys.scan.judges(info) {
 		return nil
 	}
 	file, err := fsys.inner.Open(name)
 	if err != nil {
-		return opError(types.OpExternalPath, name, err)
+		return opError(op, name, err)
 	}
 
-	return ufserrors.Join(fsys.refuseContent(types.OpExternalPath, name, polyfills.ToFile(file), true), file.Close())
+	return ufserrors.Join(fsys.refuseContent(op, name, polyfills.ToFile(file), true), file.Close())
 }

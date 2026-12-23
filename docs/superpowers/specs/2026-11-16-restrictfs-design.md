@@ -42,6 +42,8 @@ list has the last word.
   inner handle itself, so `Seek`, `Name` and `Fd` work as before.
 - `OpenFile` refuses to change a file with restricted content without `O_TRUNC`: one that could be made
   longer would become too large to be judged. Replacing, renaming and removing it are allowed.
+- `Check` and `CheckTree` are new. They answer whether the wrapper would open a path, or move and remove
+  a tree, for a server that reaches the same files by another way.
 - `DefaultMarkers` has `PuTTY-User-Key-File-` as well, and not `y"a29."`, which is too short.
 
 ## What merged while this spec waited

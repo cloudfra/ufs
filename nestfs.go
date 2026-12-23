@@ -321,12 +321,13 @@ type nestFS struct {
 	// nest's own base file system: never a nest-level method, which would
 	// take a second lock here, and never a mount map lock. The only lock that
 	// reaches outside a nest is Close's, which takes this mu before the mount
-	// map's and so points down the mount tree; [nestFS.Rename] orders the
-	// pair of read locks it takes by seq.
+	// map's and so points down the mount tree; [nestFS.Rename] and
+	// [nestFS.CopyFile] order the pair of read locks they take by seq.
 	mu sync.RWMutex
 
 	// seq numbers this nest uniquely so that the two lifetime read locks one
-	// Rename takes are always acquired in the same order; see [nestFS.Rename].
+	// Rename or CopyFile takes are always acquired in the same order; see
+	// [nestFS.Rename].
 	seq uint64
 
 	// autoMounted is set on the content directory of an archive that nestFS

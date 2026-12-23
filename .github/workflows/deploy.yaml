@@ -112,20 +112,6 @@ jobs:
           # failure. With the token set, upload errors still fail the job.
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
           verbose: true
-      - name: Benchmark
-        # Benchmarks are for performance tracking, not PR correctness.
-        if: ${{ github.event_name != 'pull_request' }}
-        run: make benchmark.html
-      - name: Publish Benchmark (7 Days)
-        if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        continue-on-error: true
-        with:
-          name: benchmark-linux.html
-          path: |
-            benchmark.html
-          retention-days: 7
-          if-no-files-found: error
       - name: Build Binaries
         run: make all -j"$(nproc)"
 
@@ -174,20 +160,6 @@ jobs:
         # only, so a pull request skips this second race-instrumented pass.
         if: ${{ github.event_name != 'pull_request' }}
         run: make coverage.txt
-      - name: Benchmark
-        # Benchmarks are for performance tracking, not PR correctness.
-        if: ${{ github.event_name != 'pull_request' }}
-        run: make benchmark.html
-      - name: Publish Benchmark (7 Days)
-        if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/upload-artifact@v7
-        continue-on-error: true
-        with:
-          name: benchmark-windows.html
-          path: |
-            benchmark.html
-          retention-days: 7
-          if-no-files-found: error
       - name: Clean
         # Leave the workspace clean for the next run. This is what keeps
         # `actions/checkout`'s `git clean -ffdx` fast on the Windows

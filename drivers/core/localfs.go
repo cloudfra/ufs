@@ -108,6 +108,10 @@ func makeLocalFS(name string) (*localFS, error) {
 }
 
 func newLocalFS(ctx context.Context, name string) (types.WriteFS, error) {
+	if archive.IsWritablePath(name) {
+		// The archive is opened by host path, so drop any file: prefix.
+		return newWriteArchiveFS(ctx, localFSNormalizePath(name))
+	}
 	if archive.IsMountablePath(name) {
 		// The archive is opened by host path, so drop any file: prefix.
 		return newArchiveFSFromLocalFS(ctx, localFSNormalizePath(name))

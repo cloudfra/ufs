@@ -83,7 +83,7 @@ jobs:
         # https://github.com/softprops/action-gh-release
         # The globs pick up every app in ALL_APPS, so the list needs no
         # per-project edits.
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5  # v3.1.1
         with:
           generate_release_notes: true
           draft: false

@@ -20,8 +20,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -89,7 +91,35 @@ func localFSTrashMove(src string) error {
 	// the thread's last error, so the error of Call is not looked at.
 	ret, _, _ := procSHFileOperationW.Call(uintptr(unsafe.Pointer(&op))) //nolint:errcheck,gosec // see above; shell32 FFI arg
 	runtime.KeepAlive(paths)
-	return localFSTrashResult(src, ret, op.fAnyOperationsAborted != 0)
+	if err := localFSTrashResult(src, ret, op.fAnyOperationsAborted != 0); err != nil {
+		return err
+	}
+	return localFSTrashSettled(src)
+}
+
+// trashSettleWindow is how long an entry the shell sent on its way to the
+// Recycle Bin is watched for leaving the volume, which covers a move the
+// shell finishes after the call has returned.
+const trashSettleWindow = 2 * time.Second
+
+// localFSTrashSettled refuses a move the shell called successful while the
+// entry still stands on the volume. A Recycle Bin delete is a rename into
+// the bin, and one handle opened without delete sharing anywhere inside a
+// tree can stop that rename while the shell still answers with success, so
+// the file system and not the shell has the last word. What is left is
+// refused as the sharing violation that stopped the rename, which callers
+// that know that error report as the entry being in use.
+func localFSTrashSettled(src string) error {
+	deadline := time.Now().Add(trashSettleWindow)
+	for {
+		if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%q did not reach the Recycle Bin and stands where it was, %w", src, windows.ERROR_SHARING_VIOLATION)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // localFSTrashResult turns what the shell reported about a delete into the

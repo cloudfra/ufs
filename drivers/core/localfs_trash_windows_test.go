@@ -147,6 +147,64 @@ func TestLocalFSTrashResult(t *testing.T) {
 	}
 }
 
+// TestLocalFSTrashSettled covers the last word on a delete the shell called
+// successful: an entry that is gone is accepted, and one still standing where
+// it was is refused as the sharing violation that stopped the Recycle Bin's
+// rename, which is what a handle opened without delete sharing does.
+func TestLocalFSTrashSettled(t *testing.T) {
+	dir := t.TempDir()
+	here := filepath.Join(dir, "here.txt")
+	if err := os.WriteFile(here, []byte("here"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := localFSTrashSettled(here)
+	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		t.Errorf("localFSTrashSettled with the entry in place = %v, want an error matching ERROR_SHARING_VIOLATION", err)
+	}
+	if !strings.Contains(err.Error(), strconv.Quote(here)) {
+		t.Errorf("the error %q does not name the entry it is about", err)
+	}
+	if err := localFSTrashSettled(filepath.Join(dir, "gone.txt")); err != nil {
+		t.Errorf("localFSTrashSettled with the entry gone = %v, want nil", err)
+	}
+}
+
+// TestLocalFSTrashLockedSubtree covers a delete of a folder holding a file
+// opened without delete sharing: the Recycle Bin rename cannot finish, and
+// the delete has to report that and leave the tree standing rather than call
+// it done.
+func TestLocalFSTrashLockedSubtree(t *testing.T) {
+	dir := t.TempDir()
+	fsys := openTrashLocalFS(t, dir)
+
+	if err := fsys.MkdirAll("a", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsys.WriteFile("a/held.txt", []byte("held"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Go opens its own files with delete sharing, so only the system call
+	// holds one the way ffmpeg.exe and other programs do.
+	held, err := windows.CreateFile(windows.StringToUTF16Ptr(filepath.Join(dir, "a", "held.txt")),
+		windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.CloseHandle(held); err != nil {
+			t.Errorf("CloseHandle = %v", err)
+		}
+	})
+
+	if err := fsys.RemoveAll("a"); err == nil {
+		t.Error(`RemoveAll("a") with a child held without delete sharing = nil, want an error`)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a", "held.txt")); err != nil {
+		t.Errorf("the held child left the volume although the delete was refused: %v", err)
+	}
+}
+
 // TestLocalFSTrashDeleteMode covers that the choice to delete rather than
 // report an error leaves a delete that the Recycle Bin can take alone: the
 // entry leaves the file system the way it did before the choice existed.

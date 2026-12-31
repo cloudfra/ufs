@@ -207,6 +207,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 			conflict string
 		}{
 			{name: "DirectoryAtName", conflict: "bc/dir"},
+			{name: "DirectoryWithDataAtName", conflict: "bc/full"},
 			{name: "FileAtParent", conflict: "bc/file.txt/x.txt"},
 		}
 		for _, tc := range conflicts {
@@ -214,6 +215,8 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				t.Parallel()
 				fsys := newBatchFS(t, createFS)
 				mkdirForTest(t, fsys, "bc/dir")
+				mkdirForTest(t, fsys, "bc/full")
+				WriteFile(t, fsys, "bc/full/inside.txt", "inside")
 				WriteFile(t, fsys, "bc/file.txt", "file")
 				err := ops.BatchCreate(fsys,
 					types.BatchFile{Name: "bc/first.txt", Data: []byte("first")},
@@ -225,7 +228,7 @@ func BatchCreate(t *testing.T, args Args, createFS func(*testing.T) types.WriteF
 				if info, err := fsys.Stat("bc/dir"); err != nil || !info.IsDir() {
 					t.Errorf("Stat(bc/dir) = %v, %v, want a directory", info, err)
 				}
-				assertBatchFiles(t, fsys, map[string]string{"bc/file.txt": "file"})
+				assertBatchFiles(t, fsys, map[string]string{"bc/file.txt": "file", "bc/full/inside.txt": "inside"})
 				if _, ok := fsys.(types.BatchCreateFS); !ok {
 					return
 				}

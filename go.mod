@@ -55,7 +55,7 @@ require (
 	github.com/STARRY-S/zip v0.2.3 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/bodgit/plumbing v1.3.0 // indirect
-	github.com/bodgit/sevenzip v1.6.7 // indirect
+	github.com/bodgit/sevenzip v1.6.11 // indirect
 	github.com/bodgit/windows v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
@@ -85,7 +85,7 @@ require (
 	github.com/klauspost/pgzip v1.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
 	github.com/minio/minlz v1.3.3 // indirect
-	github.com/nwaples/rardecode/v2 v2.4.7 // indirect
+	github.com/nwaples/rardecode/v2 v2.4.8 // indirect
 	github.com/pierrec/lz4/v4 v4.2.0 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/pkg/xattr v0.4.12 // indirect

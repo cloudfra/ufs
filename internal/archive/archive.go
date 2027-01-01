@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Package archive opens archives (zip, tar, 7z, rar and compressed tar) as
-// read-only file systems. It is the only package that imports
+// read-only file systems, and creates archives (zip, tar and compressed tar)
+// from a local directory. It is the only package that imports
 // github.com/mholt/archives.
 package archive
 

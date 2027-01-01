@@ -507,6 +507,46 @@ func TestFuseMkdir(t *testing.T) {
 	}
 }
 
+// TestFuseLookupInodeStability checks that a lookup answers with the inode the
+// tree already holds for the name. The kernel revalidates a cached entry by
+// looking the name up again, and a fresh inode in that answer replaces, from
+// the kernel's side, the file its open handles and inotify watches sit on:
+// changes made afterwards are reported against an inode nothing watches, so a
+// Watch of a mounted file system silently stops delivering once the entry
+// timeout expires.
+func TestFuseLookupInodeStability(t *testing.T) {
+	t.Parallel()
+	fsys := newMemFS(t)
+	if err := writeFile(fsys, "f.txt", "content"); err != nil {
+		t.Fatal(err)
+	}
+	r := newRawFS(t, fsys)
+
+	first := r.mustLookup("f.txt")
+	if again := r.mustLookup("f.txt"); again != first {
+		t.Errorf("Lookup(f.txt) the second time = node %d, want node %d", again, first)
+	}
+
+	// A name looked up again after the kernel forgot the inode is the entry
+	// timeout expiring and the entry being revalidated.
+	r.raw.Forget(first, 1)
+	if again := r.mustLookup("f.txt"); again != first {
+		t.Errorf("Lookup(f.txt) after Forget = node %d, want node %d", again, first)
+	}
+
+	// A name removed and created again is a different file, and has to answer
+	// with a different inode.
+	if status := r.raw.Unlink(t.Context().Done(), &fuse.InHeader{NodeId: rootNodeID}, "f.txt"); !status.Ok() {
+		t.Fatalf("Unlink(f.txt) = %v, want OK", status)
+	}
+	if err := writeFile(fsys, "f.txt", "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if fresh := r.mustLookup("f.txt"); fresh == first {
+		t.Errorf("Lookup(f.txt) of a recreated file = node %d, want a node of its own", fresh)
+	}
+}
+
 // TestFuseSymlink creates a symbolic link and checks that the node is the link
 // itself, which the kernel reads with Readlink, and that the changes a link
 // takes go to the link: its owner through Lchown, and no times.

@@ -272,17 +272,26 @@ func (n *fuseNode) Getattr(_ context.Context, _ fusefs.FileHandle, out *fuse.Att
 }
 
 func (n *fuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
-	return n.lookupChild(ctx, n.childPath(name), out)
+	return n.lookupChild(ctx, name, out)
 }
 
-// lookupChild answers a lookup of childPath, the name of a child of n, with a
-// new inode for what is there now.
-func (n *fuseNode) lookupChild(ctx context.Context, childPath string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
-	fi, err := n.fsys.Lstat(childPath)
+// lookupChild answers a lookup of name, the name of a child of n, with the
+// inode the tree already holds for it, or a new inode when it holds none.
+// A driver hands over no inode number for go-fuse to deduplicate by, so the
+// tree's own child is all there is to keep the name's identity stable, and it
+// has to be kept: a lookup revalidating an entry the kernel has cached hands
+// the kernel a different file every time when a fresh inode is answered, and
+// the open files and notification watches it held against the old one then
+// go on looking at a file that no change is ever made to.
+func (n *fuseNode) lookupChild(ctx context.Context, name string, out *fuse.EntryOut) (*fusefs.Inode, syscall.Errno) {
+	fi, err := n.fsys.Lstat(n.childPath(name))
 	if err != nil {
 		return nil, fuseErrno(err)
 	}
-	child := n.newChild(ctx, fi)
+	child := n.GetChild(name)
+	if child == nil {
+		child = n.newChild(ctx, fi)
+	}
 	fuseAttrFromFileInfo(fi, &out.Attr)
 	return child, 0
 }
@@ -385,7 +394,7 @@ func (n *fuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fus
 	if err := polyfills.Mkdir(n.fsys, childPath, fileModeFromPOSIX(mode)); err != nil {
 		return nil, fuseErrno(err)
 	}
-	return n.lookupChild(ctx, childPath, out)
+	return n.lookupChild(ctx, name, out)
 }
 
 // Symlink creates name as a symbolic link to target with polyfills.Symlink.
@@ -399,7 +408,7 @@ func (n *fuseNode) Symlink(ctx context.Context, target string, name string, out 
 	if err := polyfills.Symlink(n.fsys, target, childPath); err != nil {
 		return nil, fuseErrno(err)
 	}
-	return n.lookupChild(ctx, childPath, out)
+	return n.lookupChild(ctx, name, out)
 }
 
 // Link creates name as a hard link to target with polyfills.Link. The new name
